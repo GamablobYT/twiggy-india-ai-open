@@ -57,7 +57,7 @@ export function Welcome() {
         </form>
       </main>
       <aside className="panel" aria-hidden="true">
-        <Dabba city={taste.city} count={taste.budget ? `₹${taste.budget}` : "₹"}>
+        <Dabba sealed city={taste.city} count={taste.budget ? `₹${taste.budget}` : "₹"}>
           <Tier><b>{DIET_NAMES[taste.diet]}</b></Tier>
           <Tier><b>{avoid.length ? `No ${avoid.join(", ").toLowerCase()}` : "No allergies"}</b></Tier>
           <Tier><b>{taste.budget ? `Around ₹${Number(taste.budget).toLocaleString("en-IN")}` : "Any budget"}</b></Tier>

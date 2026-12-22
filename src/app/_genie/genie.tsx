@@ -116,6 +116,9 @@ export function Genie({ initial }: { initial: PageState }) {
   const avoids = profile.allergens.map((a) => allergenName(a).toLowerCase());
   const limits = [DIET_NAMES[profile.diet], avoids.length && `no ${avoids.join(", ")}`, profile.budget && `around ${rupees(profile.budget)}`].filter(Boolean).join(", ");
   const thinking = busy && feed.at(-1)?.from === "user";
+  // The dabba shows the cart, or the order on its way when the cart is empty.
+  const shipped = cart.item_count ? undefined : active;
+  const filled = shipped ? shipped.items.reduce((n, i) => n + i.quantity, 0) : cart.item_count;
 
   return (
     <div className="genie app">
@@ -172,29 +175,27 @@ export function Genie({ initial }: { initial: PageState }) {
         <button className="close" onClick={() => setPanelOpen(false)}>Close</button>
         <h2>Your dabba</h2>
         <p className="from">{cart.restaurant ? `From ${cart.restaurant.name}` : active ? HEADLINE[active.status] : "Dishes you pick stack up here."}</p>
-        {cart.item_count > 0 ? <>
-          <Dabba city={profile.city} count={`${cart.item_count}`}>
-            {cart.items.map((item) => (
-              <Tier key={item.dish_id}>
-                <b>{item.name}</b>
-                <span className="price">{rupees(item.line_total)}</span>
-                <span className="quantity">
-                  <button aria-label={`One less ${item.name}`} disabled={busy} onClick={() => setQuantity(item.dish_id, item.quantity - 1)}>−</button>
-                  {item.quantity}
-                  <button aria-label={`One more ${item.name}`} disabled={busy} onClick={() => setQuantity(item.dish_id, item.quantity + 1)}>+</button>
-                </span>
-              </Tier>
-            ))}
-          </Dabba>
+        <Dabba city={profile.city} count={`${filled}`} sealed={shipped !== undefined} moving={shipped?.status === "OUT_FOR_DELIVERY"}>
+          {cart.items.map((item) => (
+            <Tier key={item.dish_id}>
+              <b>{item.name}</b>
+              <span className="price">{rupees(item.line_total)}</span>
+              <span className="quantity">
+                <button aria-label={`One less ${item.name}`} disabled={busy} onClick={() => setQuantity(item.dish_id, item.quantity - 1)}>−</button>
+                {item.quantity}
+                <button aria-label={`One more ${item.name}`} disabled={busy} onClick={() => setQuantity(item.dish_id, item.quantity + 1)}>+</button>
+              </span>
+            </Tier>
+          ))}
+          {shipped?.items.map((i) => <Tier key={i.dish_id}><b>{i.quantity} × {i.name}</b></Tier>)}
+          {filled === 0 && <div className="tier hollow">Empty for now</div>}
+        </Dabba>
+        {cart.item_count > 0 && <>
           <p className="sum"><span>Total</span><b>{rupees(cart.total)}</b></p>
           <p className="from">About {cart.eta_minutes} min away.{cart.over_budget && ` That's over your usual ${rupees(profile.budget!)}.`}</p>
           {panelError && <p className="problem" role="alert">{panelError}</p>}
           <button className="primary" disabled={busy} onClick={() => send(pending ? "Yes, place the order" : "Show me the order preview")}>{pending ? `Confirm ${rupees(cart.total)}` : "Review and order"}</button>
-        </> : active ? (
-          <Dabba sealed city={profile.city} count={`${active.items.reduce((n, i) => n + i.quantity, 0)}`}>
-            {active.items.map((i) => <Tier key={i.dish_id}><b>{i.quantity} × {i.name}</b></Tier>)}
-          </Dabba>
-        ) : <Dabba city={profile.city} count="0"><div className="tier hollow">Empty for now</div></Dabba>}
+        </>}
       </aside>
 
       <ProfileDialog ref={dialog} profile={profile} onSaved={saved} />
