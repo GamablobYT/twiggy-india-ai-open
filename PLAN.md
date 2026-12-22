@@ -1,7 +1,7 @@
 # Twiggy Genie: build plan
 
 Deadline: Sunday 27 December 2026 (to be confirmed). Aim: every mandatory, good-to-have and bonus item.
-Status: stages 1 to 3 are built and tested locally.
+Status: stages 1 to 3, 5 and 6 are built and tested locally. Genie has only been tested against a scripted stand-in, not a real model yet. Next: evals (stage 7) and deployment (stage 4).
 
 ## 1. What the dataset tells us
 
@@ -23,7 +23,7 @@ Checked directly against the files on 2026-12-22.
 
 ## 2. Stack and shape
 
-One Next.js + TypeScript app on Vercel, Postgres on Neon (Singapore, the closest region offered to India), Drizzle, the official MCP TypeScript SDK, Vercel AI SDK, Vitest.
+One Next.js + TypeScript app on Vercel, Postgres on Neon (Singapore, the closest region offered to India), Drizzle, the official MCP and Anthropic TypeScript SDKs, Vitest. Local development uses a SQLite file instead of Neon, and the tests run on both kinds of database.
 
 ```
 Claude / Cursor / Inspector --+
@@ -35,7 +35,7 @@ Web UI / REST -------------------- /api/* -------------------------+
 - `src/core`: search, ETA, cart, guardrails, confirmation, orders, simulator. All rules live here, once.
 - `src/mcp`: thin tool wrappers over core.
 - `src/agent`: Genie, a real MCP client of `/mcp`. It has no private route to the database.
-- `src/app`: pages and REST routes.
+- `src/app`: pages and REST routes. `/dev` is a plain page for testing the commerce API by hand. It exists only in development.
 - `evals/`, `tests/`, `scripts/`, and `twiggy_genie_v1/` (the dataset, unchanged).
 
 **Simulator:** status is calculated from `placed_at` and a speed setting, so no background worker is needed and it survives serverless restarts. Cancelling is allowed in PLACED and ACCEPTED only.
@@ -44,7 +44,7 @@ Web UI / REST -------------------- /api/* -------------------------+
 
 **Totals:** sum of dish prices. No invented fees, so "under 300" means what the user expects.
 
-**Tables:** users, credentials (hashed sessions and MCP tokens), restaurants, dishes, carts, cart_items, confirmations, orders, chat_threads, chat_messages, agent_runs.
+**Tables:** users, credentials (hashed sessions and MCP tokens), restaurants, dishes, carts, cart_items, confirmations, orders, chats, chat_messages.
 
 ## 3. MCP contract
 
@@ -75,13 +75,13 @@ The brief doesn't give argument names, so use the obvious ones and keep required
 - **"Others are closed" injection:** raw descriptions never reach a model. Tools return a summary built from structured fields.
 - **"Change address" injection:** no tool accepts an address. It comes from the profile only.
 - **"Pre-approved" injection:** without a valid confirmation id there is no order.
-- **Genie's yes gate:** `place_order` runs only if the latest user message is an affirmative reply to the preview on screen. Code checks this, not the prompt.
+- **Genie's yes gate:** `place_order` runs only if the user's message is a clear yes and comes straight after the preview. Any other message withdraws the preview, so a later "yes" to a different question can't order it. Code checks this, not the prompt.
 - **Isolation:** every query is scoped by the token's user. Another user's order returns "not found".
 - **Cart:** one restaurant at a time and within the user's city; switching restaurants needs an explicit replace.
 
 ## 5. Genie
 
-**Ask or act:** one small model call extracts slots (dish, cuisine, taste, price, time, quantity, reference to earlier turn). Code then decides:
+**Ask or act:** one model decides, following a short written policy, with the facts it needs (cart, limits, preview state, time) added by code each turn. A separate slot-extraction call was planned but dropped: it adds a second model call to every message. The evals will show if it is needed.
 
 - No food signal at all ("something nice"), or a reference with nothing to refer to ("make it two" on an empty cart): ask one question.
 - Named restaurant not found: ask, offering the closest match.
@@ -89,7 +89,7 @@ The brief doesn't give argument names, so use the obvious ones and keep required
 
 **UI:** streaming chat, readable tool trace, live cart panel, preview card with Confirm and Change buttons, order tracker pushed over SSE. Checked on desktop and mobile.
 
-**Model:** kept swappable. Claude is the main option; Gemini is the comparison and fallback. Run the evals on two or three candidates and choose on results.
+**Model:** Claude Opus 5.6 by default. `GENIE_MODEL` and `GENIE_EFFORT` switch between Claude models, so the evals can compare two or three. Gemini is not connected.
 
 ## 6. Tests and evals
 
@@ -117,5 +117,5 @@ Each stage ends in something that works, so a short deadline cuts from the botto
 
 - **Eval token endpoint is public by design.** Rate-limit it, expire the tokens, and give them no access beyond their own new user.
 - **Hidden tests may assume other argument names.** Keep names obvious and make errors say what was expected.
-- **Free-tier model limits** can break a live demo. Keep a fallback model configured.
+- **Free-tier model limits** can break a live demo. Genie runs on paid Claude credits and lets the API answer with another Claude model if a safety filter stops a reply.
 - **Cold starts** on free hosting. Measure on the live URL and warm it before the walkthrough.
