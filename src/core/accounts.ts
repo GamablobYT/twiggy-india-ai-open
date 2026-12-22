@@ -94,11 +94,16 @@ export async function updateProfile(user: User, input: z.output<typeof profileIn
   return updated!;
 }
 
+/** A user with no email or password, who can never log in again once the session ends. */
+export async function createGuest(input: z.output<typeof profileInput>) {
+  const [user] = await (await getDb()).insert(users).values({ ...DEFAULTS, ...profileColumns(input) }).returning();
+  return user!;
+}
+
 /** A fresh user with the given profile, for automated tests. */
 export async function createEvalUser(input: z.output<typeof profileInput>) {
-  const [user] = await (await getDb()).insert(users)
-    .values({ ...DEFAULTS, name: "Eval user", ...profileColumns(input) }).returning();
-  return { user: user!, ...(await issueToken(user!.id, "mcp")) };
+  const user = await createGuest({ name: "Eval user", ...input });
+  return { user, ...(await issueToken(user.id, "mcp")) };
 }
 
 export const profileView = (u: User) => ({

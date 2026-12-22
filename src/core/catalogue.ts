@@ -1,4 +1,3 @@
-import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { dishes, restaurants, type Dish, type Restaurant, type User } from "@/db/tables";
 import { AppError } from "./errors";
@@ -285,7 +284,15 @@ export async function getMenu(user: User, input: MenuInput) {
   return { restaurant: restaurantView(entry.restaurant, user), dishes: menu, user_limits: limitsView(user, limits) };
 }
 
-export async function getRestaurant(id: string) {
-  const [r] = await (await getDb()).select().from(restaurants).where(eq(restaurants.id, id));
-  return r;
+/** Opening ideas for a new chat, taken from what this user can really order. */
+export async function ideasFor(user: User): Promise<string[]> {
+  const { results } = await searchRestaurants(user, { limit: 20 });
+  const byCuisine = new Map(results.map((r) => [r.cuisine, r]).reverse() as [string, (typeof results)[number]][]);
+  const [first, second, third] = [...byCuisine.values()].reverse();
+  return [
+    first && `${first.cuisine} for dinner`,
+    second && `${second.matching_dishes[0]!.name.replace(/ \(.*\)$/, "")} for two`,
+    third && `Something from ${third.name}`,
+    first && "Something spicy under ₹300",
+  ].filter((s): s is string => Boolean(s));
 }

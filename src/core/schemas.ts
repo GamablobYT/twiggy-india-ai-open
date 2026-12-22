@@ -136,3 +136,4 @@ export type MenuInput = z.infer<typeof menuInput>;
 export type DishView = z.infer<typeof dishView>;
 export type CartOutput = z.infer<typeof cartOutput>;
 export type OrderOutput = z.infer<typeof orderOutput>;
+export type PreviewOutput = z.infer<typeof previewOutput>;

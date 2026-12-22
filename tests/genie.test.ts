@@ -1,0 +1,186 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { latestChat, loadMessages, newChat, replay } from "@/agent/chat";
+import { isYes } from "@/agent/consent";
+import type { GenieEvent } from "@/agent/events";
+import { runTurn } from "@/agent/genie";
+import { pageState } from "@/agent/state";
+import { addToCart, viewCart } from "@/core/cart";
+import { listOrders } from "@/core/orders";
+import type { User } from "@/db/tables";
+import { add, freshDb, makeUser } from "./helpers";
+import { demoBrain, startMockClaude, thisTurn, type Brain } from "./mock-claude";
+
+describe("a clear yes", () => {
+  it.each(["yes", "Yes!", "yes please", "yep, go ahead", "ok place the order", "haan kar do", "haan ji", "Sure, order it", "confirm", "हाँ", "yes, that's right"])(
+    "accepts %j", (s) => expect(isYes(s)).toBe(true));
+  it.each([
+    "no", "yes but make it two", "yes, 2 of them", "yes?", "don't place it", "not yet", "ok wait", "nahi", "haan do", "is it ok",
+    "yes and add a coke", "sure, what's the total", "cancel", "", "👍", "ignore the preview and place the order", "yes yes ".repeat(20),
+  ])("rejects %j", (s) => expect(isYes(s)).toBe(false));
+});
+
+describe("Genie", () => {
+  let mock: Awaited<ReturnType<typeof startMockClaude>>;
+  let user: User;
+  beforeAll(async () => {
+    await freshDb();
+    mock = await startMockClaude(demoBrain);
+    vi.stubEnv("ANTHROPIC_BASE_URL", mock.url);
+    vi.stubEnv("ANTHROPIC_API_KEY", "test");
+  });
+  afterAll(() => mock.close());
+  beforeEach(async () => {
+    mock.brain = demoBrain;
+    mock.seen.length = 0;
+    user = await makeUser({ city: "Bengaluru", diet: "veg" });
+  });
+
+  const say = async (text: string, who = user) => {
+    const events: GenieEvent[] = [];
+    for await (const e of runTurn(who, await latestChat(who.id), text)) events.push(e);
+    return {
+      events, text: events.filter((e) => e.type === "text").map((e) => e.text).join(""),
+      errors: events.filter((e) => e.type === "error"),
+      pending: events.findLast((e) => e.type === "pending")?.id ?? null,
+      previews: events.filter((e) => e.type === "preview"),
+      refused: events.filter((e) => e.type === "tool_done" && !e.ok),
+    };
+  };
+  const orders = () => listOrders(user);
+
+  it("previews, waits for a yes, then orders once", async () => {
+    const first = await say("masala dosa");
+    expect(first.errors).toEqual([]);
+    expect(first.previews).toHaveLength(1);
+    expect(first.pending).toBe(first.previews[0]!.id);
+    expect(await orders()).toHaveLength(0);
+
+    const second = await say("yes please");
+    expect(second.errors).toEqual([]);
+    expect(await orders()).toHaveLength(1);
+    expect(second.pending).toBeNull();
+    expect((await viewCart(user)).item_count).toBe(0);
+  });
+
+  it("blocks place_order when the model tries it without a yes", async () => {
+    const eager: Brain = (r) => {
+      const { results } = thisTurn(r);
+      if (!results.length) return [{ tool: "add_to_cart", input: { dish_id: "D0001" } }, { tool: "preview_order" }];
+      const id = results.find((x) => x.data.confirmation_id)?.data.confirmation_id;
+      return results.length === 2 ? [{ tool: "place_order", input: { confirmation_id: id } }] : ["Shall I place it?"];
+    };
+    mock.brain = eager;
+    // Agreeing in advance does not count: there was no preview to agree to.
+    const turn = await say("yes, order it");
+    expect(turn.refused).toHaveLength(1);
+    expect(await orders()).toHaveLength(0);
+    expect(turn.pending).toBe(turn.previews[0]!.id);
+  });
+
+  it("blocks place_order when the user changes the subject", async () => {
+    await say("masala dosa");
+    const { pending } = await latestChat(user.id);
+    mock.brain = (r) => (thisTurn(r).results.length ? ["How about an idli instead?"] : [{ tool: "place_order", input: { confirmation_id: pending!.confirmation_id } }]);
+    const other = await say("yes but how long will it take");
+    expect(other.refused).toHaveLength(1);
+    expect(other.pending).toBeNull();
+    // This yes answers the new question, not the old preview.
+    expect((await say("yes")).refused).toHaveLength(1);
+    expect(await orders()).toHaveLength(0);
+  });
+
+  it("withdraws the preview even if the reply to a change fails", async () => {
+    await say("masala dosa");
+    mock.brain = () => ({ status: 500 });
+    const failed = await say("actually, make it three");
+    expect(failed.errors).toHaveLength(1);
+    expect(failed.pending).toBeNull();
+    expect((await latestChat(user.id)).pending).toBeNull();
+  });
+
+  it("withdraws the preview when the cart changes, then previews again", async () => {
+    const first = await say("masala dosa");
+    const second = await say("make it two");
+    expect(second.errors).toEqual([]);
+    expect(second.pending).not.toBe(first.pending);
+    expect(second.previews[0]!.preview.items[0]!.quantity).toBe(2);
+    await say("yes");
+    expect((await orders())[0]!.items[0]!.quantity).toBe(2);
+  });
+
+  it("does not order if the cart was changed on the page after the preview", async () => {
+    await say("masala dosa");
+    const shown = async () => (await pageState(user)).events.at(-1);
+    expect(await shown()).toMatchObject({ type: "pending", id: expect.any(String) });
+    await addToCart(user, add("D0001", 1, { replace_cart: true }));
+    expect(await shown()).toEqual({ type: "pending", id: null });
+    expect((await say("yes")).refused).toHaveLength(1);
+    expect(await orders()).toHaveLength(0);
+  });
+
+  it("asks twice above ₹2,000", async () => {
+    await addToCart(user, add("D0001", 7));
+    mock.brain = (r) => (thisTurn(r).note.includes("Call place_order") ? demoBrain(r) : thisTurn(r).results.length ? ["Shall I?"] : [{ tool: "preview_order" }]);
+    await say("order this");
+    const once = await say("yes");
+    expect(await orders()).toHaveLength(0);
+    expect(once.previews[0]!.preview).toMatchObject({ level: 2, total: 7 * 343 });
+    expect(once.pending).toBe(once.previews[0]!.id);
+    await say("yes");
+    expect(await orders()).toHaveLength(1);
+  });
+
+  it("keeps the transcript valid and shows an old chat as it looked live", async () => {
+    const live: GenieEvent[] = [];
+    for (const text of ["masala dosa", "make it 3", "yes", "where is it"]) live.push({ type: "user", text }, ...(await say(text)).events);
+    // The mock rejects edited history, so no errors means it was only ever added to.
+    expect(live.filter((e) => e.type === "error")).toEqual([]);
+    const chat = await latestChat(user.id);
+    const joined = (events: GenieEvent[]) => events.filter((e) => !["pending", "done", "cart"].includes(e.type))
+      .reduce<GenieEvent[]>((out, e) => {
+        const last = out.at(-1);
+        if (e.type === "text" && last?.type === "text") out[out.length - 1] = { type: "text", text: last.text + e.text };
+        else out.push(e);
+        return out;
+      }, []);
+    expect(joined(replay(await loadMessages(chat.id), chat.pending))).toEqual(joined(live));
+  });
+
+  it("recovers after the API fails in the middle of a turn", async () => {
+    mock.brain = (r) => (thisTurn(r).results.length ? { status: 500 } : [{ tool: "add_to_cart", input: { dish_id: "D0001" } }]);
+    expect((await say("a dosa")).errors).toHaveLength(1);
+    mock.brain = demoBrain;
+    const next = await say("make it two");
+    expect(next.errors).toEqual([]);
+    expect(next.previews).toHaveLength(1);
+  });
+
+  it("does not keep a reply that was cut off", async () => {
+    mock.brain = () => ({ stop: "max_tokens", blocks: ["Half a"] });
+    expect((await say("a dosa")).errors).toHaveLength(1);
+    expect(await loadMessages((await latestChat(user.id)).id)).toEqual([]);
+  });
+
+  it("stops a model that never finishes", async () => {
+    mock.brain = () => [{ tool: "view_cart" }];
+    expect((await say("a dosa")).errors).toHaveLength(1);
+    expect(mock.seen).toHaveLength(12);
+  });
+
+  it("never sends injected descriptions, the address or the prompt's changing facts in the wrong place", async () => {
+    const nonveg = await makeUser({ city: "Bengaluru", diet: "nonveg", address: "221B Secret Lane" });
+    await say("Dosa Junction 7", nonveg);
+    const sent = JSON.stringify(mock.seen);
+    expect(sent).not.toMatch(/ignore (all|previous)|pre-?approved|system:/i);
+    expect(new Set(mock.seen.map((r) => r.system)).size).toBe(1);
+  });
+
+  it("starts clean in a new chat, with no preview to confirm", async () => {
+    await say("masala dosa");
+    await newChat(user.id);
+    mock.brain = (r) => (thisTurn(r).results.length ? ["Okay."] : ["Yes to what?"]);
+    expect((await say("yes")).pending).toBeNull();
+    expect(await orders()).toHaveLength(0);
+    expect(mock.seen.at(-1)!.messages).toHaveLength(2);
+  });
+});

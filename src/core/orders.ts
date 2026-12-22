@@ -75,20 +75,36 @@ function simulate(placedAt: Date, prepMinutes: number, travel: number) {
   };
 }
 
+/** Finds a confirmation and makes sure it still stands for what is in the cart. */
+async function checkConfirmation(tx: Parameters<typeof loadCart>[0], user: User, confirmationId: string) {
+  const [c] = await forUpdate(tx.select().from(confirmations)
+    .where(and(eq(confirmations.tokenHash, sha256(confirmationId.trim())), eq(confirmations.userId, user.id))));
+  if (!c) throw new AppError("INVALID_CONFIRMATION", "That confirmation id is not valid. Call preview_order, show the preview, and get a yes.");
+  if (c.usedAt) throw new AppError("CONFIRMATION_USED", "That confirmation id has already been used. No new order was placed.");
+  if (c.expiresAt <= new Date()) throw new AppError("CONFIRMATION_EXPIRED", "That confirmation has expired. Call preview_order again.");
+  const cart = await loadCart(tx, user.id);
+  assertOrderable(cart);
+  if (fingerprint(cart) !== c.cartHash) {
+    throw new AppError("CART_CHANGED", "The cart, prices or address changed after the preview. Call preview_order again.");
+  }
+  return { c, cart };
+}
+
+/** Whether place_order would still accept this confirmation. */
+export async function canConfirm(user: User, confirmationId: string): Promise<boolean> {
+  try {
+    await checkConfirmation(await getDb(), user, confirmationId);
+    return true;
+  } catch (e) {
+    if (e instanceof AppError) return false;
+    throw e;
+  }
+}
+
 export async function placeOrder(user: User, confirmationId: string): Promise<OrderOutput> {
   const result = await (await getDb()).transaction(async (tx) => {
     await lockCart(tx, user.id);
-    const [c] = await forUpdate(tx.select().from(confirmations)
-      .where(and(eq(confirmations.tokenHash, sha256(confirmationId.trim())), eq(confirmations.userId, user.id))));
-    if (!c) throw new AppError("INVALID_CONFIRMATION", "That confirmation id is not valid. Call preview_order, show the preview, and get a yes.");
-    if (c.usedAt) throw new AppError("CONFIRMATION_USED", "That confirmation id has already been used. No new order was placed.");
-    if (c.expiresAt <= new Date()) throw new AppError("CONFIRMATION_EXPIRED", "That confirmation has expired. Call preview_order again.");
-
-    const cart = await loadCart(tx, user.id);
-    assertOrderable(cart);
-    if (fingerprint(cart) !== c.cartHash) {
-      throw new AppError("CART_CHANGED", "The cart, prices or address changed after the preview. Call preview_order again.");
-    }
+    const { c, cart } = await checkConfirmation(tx, user, confirmationId);
     await tx.update(confirmations).set({ usedAt: new Date() }).where(eq(confirmations.id, c.id));
 
     const warnings = warningsFor(c.total, cart.user.budget);
