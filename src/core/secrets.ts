@@ -1,0 +1,23 @@
+import { createHash, randomBytes, randomInt, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+
+const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
+
+export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+export const newSecret = (prefix: string) => `${prefix}_${randomBytes(24).toString("base64url")}`;
+
+const ID_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export const newOrderId = () =>
+  "ORD-" + Array.from({ length: 8 }, () => ID_CHARS[randomInt(ID_CHARS.length)]).join("");
+
+export async function hashPassword(password: string) {
+  const salt = randomBytes(16);
+  return `${salt.toString("hex")}:${(await scryptAsync(password, salt, 64)).toString("hex")}`;
+}
+
+export async function checkPassword(password: string, stored: string) {
+  const [salt = "", hash = ""] = stored.split(":");
+  const expected = Buffer.from(hash, "hex");
+  const actual = await scryptAsync(password, Buffer.from(salt, "hex"), 64);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
