@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
+    "dev:mock": "tsx scripts/dev-mock.ts",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",

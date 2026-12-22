@@ -1,6 +1,7 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "twiggy", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3000 }
+    { "name": "twiggy", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3000 },
+    { "name": "twiggy-mock", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:mock"], "port": 3100 }
   ]
 }
