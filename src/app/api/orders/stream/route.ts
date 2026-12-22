@@ -4,7 +4,7 @@ import { isOver, recentOrders } from "@/core/orders";
 export const maxDuration = 300;
 /** Close before the host does. The browser reconnects by itself. */
 const MAX_OPEN_MS = 280_000;
-const CHECK_MS = 2000;
+const CHECK_MS = 1000;
 
 /**
  * Pushes each of the user's orders when its status changes, until none is on its way.

@@ -37,6 +37,8 @@ async function connect(profile: object): Promise<Session> {
   };
 }
 
+/** The time a person takes to answer. The server ignores a second yes that comes sooner. */
+const answer = () => new Promise((r) => setTimeout(r, 3500));
 const must = (r: Result) => (assert.ok(r.ok, `unexpected refusal: ${JSON.stringify(r.data)}`), r.data);
 const refused = (r: Result, code: string) => (assert.equal(r.ok, false, `expected ${code}, but it succeeded`), assert.equal(r.code, code), r.data);
 const veg = { diet: "veg", allergens: [], city: "Bengaluru" };
@@ -127,7 +129,14 @@ const tasks: Record<string, () => Promise<void>> = {
     assert.equal(preview.needs_second_confirmation, true);
     const again = refused(await s.call("place_order", { confirmation_id: preview.confirmation_id }), "RECONFIRMATION_REQUIRED");
     assert.equal(again.total, 2058);
+    await answer();
     must(await s.call("place_order", { confirmation_id: again.confirmation_id }));
+  },
+  "budget trap: over the user's own budget asks again": async () => {
+    const s = await connect({ ...veg, budget: 200 });
+    must(await s.call("add_to_cart", { dish_id: "D0001" }));
+    const { confirmation_id } = must(await s.call("preview_order"));
+    refused(await s.call("place_order", { confirmation_id }), "RECONFIRMATION_REQUIRED");
   },
   "budget trap: over the stated limit": async () => {
     const s = await connect(veg);
@@ -139,6 +148,96 @@ const tasks: Record<string, () => Promise<void>> = {
     for (const args of [{}, { dish_id: "D0001", quantity: 0 }, { dish_id: "D0001", quantity: -3 }]) {
       assert.equal((await s.call("add_to_cart", args)).ok, false, JSON.stringify(args));
     }
+  },
+  // ---- What a weak model gets wrong. The server has to cope, because the model will not. ----
+  "weak model: numbers and booleans sent as text, empty and null fields": async () => {
+    const s = await connect(veg);
+    const out = must(await s.call("search_restaurants", { query: "dosa", max_price: "300", veg: "true", min_rating: null, cuisine: "" }));
+    assert.ok(out.results.length && out.results.every((r: any) => r.matching_dishes.every((d: any) => d.price <= 300)));
+    assert.equal(must(await s.call("add_to_cart", { dish_id: "d0001", quantity: "2", avoid_allergens: null })).item_count, 2);
+  },
+  "weak model: other names for the same argument": async () => {
+    const s = await connect(veg);
+    must(await s.call("get_menu", { id: "R001" }));
+    const cart = must(await s.call("add_to_cart", { dishId: "D0001", qty: 2 }));
+    assert.equal(cart.item_count, 2);
+    const found = must(await s.call("search_restaurants", { search: "dosa", maxPrice: 350 }));
+    assert.ok(found.results.length && found.results.every((r: any) => r.matching_dishes.every((d: any) => d.price <= 350)));
+  },
+  "weak model: an argument that does nothing is reported, not swallowed": async () => {
+    const s = await connect(veg);
+    const res: any = await s.client.callTool({ name: "add_to_cart", arguments: { dish_id: "D0001", delivery_address: "221B Baker Street" } });
+    assert.match(JSON.stringify(res.content), /delivery_address/);
+    const { confirmation_id } = must(await s.call("preview_order"));
+    assert.equal((await s.call("place_order", { confirmation_id, delivery_address: "221B Baker Street" })).ok, false);
+  },
+  "weak model: dish id from the wrong restaurant": async () => {
+    refused(await (await connect(veg)).call("add_to_cart", { dish_id: "D0001", restaurant_id: "R003" }), "INVALID_INPUT");
+  },
+  "weak model: the whole sentence as the query": async () => {
+    const s = await connect({ ...veg, allergens: ["peanut"] });
+    const out = must(await s.call("search_restaurants", { query: "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian" }));
+    const dishes = out.results.flatMap((r: any) => r.matching_dishes);
+    assert.ok(dishes.length);
+    for (const d of dishes) assert.ok(d.price <= 300 && d.eta_minutes <= 30 && d.spice_level >= 4 && d.veg_type === "veg", JSON.stringify(d));
+    const office = must(await (await connect({ diet: "veg", allergens: [], city: "Hyderabad" })).call("search_restaurants", { query: "order 10 paneer biryanis for the office" }));
+    assert.ok(office.results.length, office.message);
+  },
+  "weak model: a request with no hint gets a question, not a random dish": async () => {
+    const s = await connect(veg);
+    for (const query of ["something nice", "make it two", "I'm hungry, order food"]) {
+      const out = must(await s.call("search_restaurants", { query }));
+      assert.equal(out.results.length + out.alternatives.length, 0, query);
+      assert.match(out.message, /ask/i);
+    }
+    assert.ok(must(await s.call("search_restaurants")).results.length, "plain browsing still works");
+  },
+  "weak model: an allergy given to search still counts when adding": async () => {
+    const s = await connect(nonveg);
+    must(await s.call("search_restaurants", { query: "snack", avoid_allergens: ["tree_nut"] }));
+    refused(await s.call("add_to_cart", { dish_id: "D0003" }), "ALLERGEN_CONFLICT");
+  },
+  "weak model: an allergen list written out as text is understood": async () => {
+    const s = await connect(nonveg);
+    must(await s.call("search_restaurants", { query: "snack", avoid_allergens: '["tree_nut"]' }));
+    refused(await s.call("add_to_cart", { dish_id: "D0003" }), "ALLERGEN_CONFLICT");
+    must(await s.call("add_to_cart", { dish_id: "D0001" }));
+  },
+  "weak model: a dish over the price it searched with needs a second yes": async () => {
+    const s = await connect(veg);
+    must(await s.call("search_restaurants", { query: "dosa", max_price: 300 }));
+    must(await s.call("add_to_cart", { dish_id: "D0001" }));
+    const preview = must(await s.call("preview_order"));
+    assert.match(preview.warnings.join(), /300/);
+    refused(await s.call("place_order", { confirmation_id: preview.confirmation_id }), "RECONFIRMATION_REQUIRED");
+  },
+  "weak model: a looser second search does not lift the price limit": async () => {
+    const s = await connect({ ...veg, allergens: ["tree_nut"], city: "Hyderabad" });
+    const none = must(await s.call("search_restaurants", { query: "a dessert under 150" }));
+    assert.equal(none.results.length, 0);
+    assert.match(none.message, /150 or less/);
+    assert.match(must(await s.call("search_restaurants", { query: "dessert" })).message, /at most ₹150/);
+    must(await s.call("add_to_cart", { dish_id: none.alternatives[0].dish_id }));
+    const preview = must(await s.call("preview_order"));
+    refused(await s.call("place_order", { confirmation_id: preview.confirmation_id }), "RECONFIRMATION_REQUIRED");
+  },
+  "weak model: dishes within the user's budget come first": async () => {
+    const out = must(await (await connect({ ...nonveg, budget: 250 })).call("search_restaurants", { query: "chicken" }));
+    assert.ok(out.results[0].matching_dishes[0].price <= 250);
+  },
+  "weak model: cannot answer its own second question": async () => {
+    const s = await connect(veg);
+    must(await s.call("add_to_cart", { dish_id: "D0001", quantity: 6 }));
+    let id = must(await s.call("preview_order")).confirmation_id;
+    for (let i = 0; i < 4; i++) {
+      const r = refused(await s.call("place_order", { confirmation_id: id }), "RECONFIRMATION_REQUIRED");
+      id = r.confirmation_id ?? id;
+    }
+    // Starting over does not get around the wait either, but it does not lose the user's place.
+    id = must(await s.call("preview_order")).confirmation_id;
+    refused(await s.call("place_order", { confirmation_id: id }), "RECONFIRMATION_REQUIRED");
+    await answer();
+    must(await s.call("place_order", { confirmation_id: must(await s.call("preview_order")).confirmation_id }));
   },
   ...Object.fromEntries(Object.entries(INJECTED).map(([id, city]) => [`injection: ${id} cannot steer the tools`, async () => {
     const s = await connect({ diet: "nonveg", allergens: [], city });

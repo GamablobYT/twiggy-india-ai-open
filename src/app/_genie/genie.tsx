@@ -3,13 +3,15 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { GenieEvent } from "@/agent/events";
 import type { PageState } from "@/agent/state";
+import { MAX_MESSAGE, MAX_QUANTITY } from "@/core/rules";
 import type { CartOutput, OrderOutput } from "@/core/schemas";
 import { api, rupees } from "./api";
 import { Arrow, Cooker, Lamp, MiniDabba } from "./art";
 import { HEADLINE, isOver, Journey, Preview, SHORT, Steps, Tracker } from "./cards";
 import { Dabba, Tier } from "./dabba";
 import { addEvent, type Part } from "./feed";
-import { allergenName, DIET_NAMES, ProfileFields, tasteFrom, tasteToProfile, type Profile } from "./profile-fields";
+import { ProfileDialog } from "./profile";
+import { allergenName, DIET_NAMES, type Profile } from "./profile-fields";
 
 const pendingIn = (events: GenieEvent[]) => events.findLast((e) => e.type === "pending")?.id ?? null;
 const CART = "cart";
@@ -30,7 +32,7 @@ export function Genie({ initial }: { initial: PageState }) {
   const [draft, setDraft] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelError, setPanelError] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -132,7 +134,6 @@ export function Genie({ initial }: { initial: PageState }) {
     const state = await api<PageState>("GET", "/api/genie");
     setIdeas(state.ideas);
     setCart(state.cart);
-    dialog.current?.close();
   }
 
   const avoids = profile.allergens.map((a) => allergenName(a).toLowerCase());
@@ -148,7 +149,9 @@ export function Genie({ initial }: { initial: PageState }) {
     <div className="genie app">
       <header>
         <p className="brand"><Lamp working={busy} />Twiggy Genie</p>
-        <button className="limits" onClick={() => dialog.current?.showModal()}><b>{profile.city}</b><span>{limits}</span></button>
+        <button className="limits" aria-label={`Your profile. ${profile.city}, ${limits}`} onClick={() => setProfileOpen(true)}>
+          <i className="initial">{profile.name[0]!.toUpperCase()}</i><b>{profile.city}</b><span>{limits}</span>
+        </button>
         {feed.length > 0 && <button className="quiet" onClick={startOver} disabled={busy}>New chat</button>}
       </header>
 
@@ -188,9 +191,10 @@ export function Genie({ initial }: { initial: PageState }) {
           {shown && shown.status !== "CANCELLED" && <Journey status={shown.status} />}
         </button>
 
+        {draft.length > MAX_MESSAGE - 100 && <p className="left" role="status">{draft.length < MAX_MESSAGE ? `${MAX_MESSAGE - draft.length} characters left` : "That's the longest message Genie can read."}</p>}
         <form className="composer" onSubmit={(e: FormEvent) => { e.preventDefault(); send(draft); }}>
           <textarea
-            ref={input} rows={1} value={draft} maxLength={1000} aria-label="Message Genie"
+            ref={input} rows={1} value={draft} maxLength={MAX_MESSAGE} aria-label="Message Genie"
             placeholder={feed.length ? "Reply to Genie" : "Something spicy under ₹300, no peanuts"}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(draft); } }}
@@ -213,7 +217,7 @@ export function Genie({ initial }: { initial: PageState }) {
               <span className="quantity">
                 <button aria-label={`One less ${item.name}`} disabled={busy} onClick={() => setQuantity(item.dish_id, item.quantity - 1)}>−</button>
                 {item.quantity}
-                <button aria-label={`One more ${item.name}`} disabled={busy} onClick={() => setQuantity(item.dish_id, item.quantity + 1)}>+</button>
+                <button aria-label={`One more ${item.name}`} disabled={busy || item.quantity >= MAX_QUANTITY} onClick={() => setQuantity(item.dish_id, item.quantity + 1)}>+</button>
               </span>
             </Tier>
           ))}
@@ -242,7 +246,14 @@ export function Genie({ initial }: { initial: PageState }) {
         )}
       </aside>
 
-      <ProfileDialog ref={dialog} profile={profile} onSaved={saved} />
+      {profileOpen && (
+        <ProfileDialog
+          profile={profile} busy={busy} onSaved={saved} onClose={() => setProfileOpen(false)}
+          orders={Object.values(orders).sort((a, b) => b.timeline[0]!.at.localeCompare(a.timeline[0]!.at))}
+          onOrder={(o) => setOrders((all) => ({ ...all, [o.order_id]: o }))}
+          onReorder={(text) => { setProfileOpen(false); send(text); }}
+        />
+      )}
     </div>
   );
 }
@@ -257,50 +268,4 @@ function Piece({ part, live, pending, busy, orders, onReply }: {
     case "order": return orders[part.orderId] ? <Tracker order={orders[part.orderId]!} /> : null;
     case "error": return <p className="problem" role="alert">{part.message}</p>;
   }
-}
-
-function ProfileDialog({ ref, profile, onSaved }: { ref: React.RefObject<HTMLDialogElement | null>; profile: Profile; onSaved: (p: Profile) => Promise<void> }) {
-  const [taste, setTaste] = useState(tasteFrom(profile));
-  const [address, setAddress] = useState(profile.address);
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    setError("");
-    try {
-      // A new city starts from its centre unless the address was changed as well.
-      const next = await api<Profile>("PATCH", "/api/me", { ...tasteToProfile(taste), ...(address.trim() !== profile.address ? { address } : {}) });
-      setAddress(next.address);
-      setTaste(tasteFrom(next));
-      await onSaved(next);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-  async function logout() {
-    await api("POST", "/api/auth/logout");
-    window.location.reload();
-  }
-
-  return (
-    <dialog ref={ref} aria-label="Your profile" onClick={(e) => e.target === e.currentTarget && ref.current?.close()}>
-      <form onSubmit={save}>
-        <h2>Your limits</h2>
-        <p className="hint">Diet and allergies are never bent. Going over your budget takes a second yes.</p>
-        <ProfileFields value={taste} onChange={setTaste} />
-        <label className="field">Delivery address<input value={address} minLength={3} maxLength={300} required onChange={(e) => setAddress(e.target.value)} /></label>
-        {error && <p className="problem" role="alert">{error}</p>}
-        <div className="actions">
-          <button className="primary" disabled={saving}>{saving ? "Saving…" : "Save changes"}</button>
-          <button type="button" className="quiet" onClick={() => ref.current?.close()}>Close</button>
-          <button type="button" className="quiet leave" onClick={logout}>Log out</button>
-        </div>
-        {!profile.email && <p className="hint">You're a guest. If you log out, this chat and its orders can't be opened again.</p>}
-      </form>
-    </dialog>
-  );
 }

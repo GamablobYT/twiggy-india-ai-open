@@ -126,8 +126,8 @@ export function DevConsole({ cities, restaurants }: { cities: readonly string[];
           <form onSubmit={createUser}>
             <label>Diet<select name="diet" defaultValue="nonveg"><option>veg</option><option>jain</option><option>eggetarian</option><option>nonveg</option></select></label>
             <label>City<select name="city">{cities.map((c) => <option key={c}>{c}</option>)}</select></label>
-            <label>Allergens<input name="allergens" placeholder="peanut, dairy" /></label>
-            <label>Budget<input name="budget" type="number" min="1" placeholder="none" /></label>
+            <label>Allergens<input name="allergens" maxLength={200} placeholder="peanut, dairy" /></label>
+            <label>Budget<input name="budget" type="number" min="50" max="20000" placeholder="none" /></label>
             <button className="main">Create user</button>
           </form>
           {user && (
@@ -144,12 +144,12 @@ export function DevConsole({ cities, restaurants }: { cities: readonly string[];
           <section>
             <h2>2. Search</h2>
             <form onSubmit={runSearch}>
-              <label>Words<input name="query" placeholder="spicy paneer" /></label>
-              <label>Restaurant<input name="restaurant_name" /></label>
-              <label>Cuisine<input name="cuisine" /></label>
-              <label>Max price<input name="max_price" type="number" /></label>
-              <label>Max ETA<input name="max_eta_minutes" type="number" /></label>
-              <label>Min rating<input name="min_rating" type="number" step="0.1" max="5" /></label>
+              <label>Words<input name="query" maxLength={200} placeholder="spicy paneer" /></label>
+              <label>Restaurant<input name="restaurant_name" maxLength={100} /></label>
+              <label>Cuisine<input name="cuisine" maxLength={40} /></label>
+              <label>Max price<input name="max_price" type="number" min="1" max="100000" /></label>
+              <label>Max ETA<input name="max_eta_minutes" type="number" min="1" max="600" /></label>
+              <label>Min rating<input name="min_rating" type="number" step="0.1" min="0" max="5" /></label>
               <label>Veg only<select name="veg"><option value="">no</option><option value="true">yes</option></select></label>
               <label>Sort<select name="sort_by"><option>best</option><option>rating</option><option>price</option><option>eta</option></select></label>
               <button className="main">Search</button>
@@ -216,7 +216,7 @@ export function DevConsole({ cities, restaurants }: { cities: readonly string[];
             ))}
             <p><b>Total {rupees(cart.total)}</b>{cart.over_budget && " (over budget)"} <button onClick={() => changeCart("DELETE")}>Clear</button></p>
             <form onSubmit={preview}>
-              <label>Max total<input name="max_total" type="number" placeholder="optional" /></label>
+              <label>Max total<input name="max_total" type="number" min="1" max="1000000" placeholder="optional" /></label>
               <button className="main">Preview order</button>
             </form>
             <label>Confirmation id<input value={confirmation} onChange={(e) => setConfirmation(e.target.value)} /></label>

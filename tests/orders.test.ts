@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { beforeAll, describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import { updateProfile } from "@/core/accounts";
-import { addToCart, updateCartItem, viewCart } from "@/core/cart";
+import { addToCart, rememberSearch, updateCartItem, viewCart } from "@/core/cart";
 import { createEvalUser } from "@/core/accounts";
 import { GET as streamOrders } from "@/app/api/orders/stream/route";
 import { cancelOrder, listOrders, orderView, placeOrder, previewOrder, recentOrders, trackOrder } from "@/core/orders";
@@ -42,6 +42,33 @@ describe("cart", () => {
     await addToCart(user, add("D0001", 1, { avoid_allergens: ["nuts"], veg_only: true }));
     await expectRefusal(addToCart(user, add("D0003")), "ALLERGEN_CONFLICT");
     await expectRefusal(addToCart(user, add("D0002")), "DIET_CONFLICT");
+  });
+
+  test("limits from the latest search hold for a dish picked by id", async () => {
+    const user = await newUser();
+    await rememberSearch(user, { avoid: ["tree_nut"], maxPrice: 300 });
+    await expectRefusal(addToCart(user, add("D0003")), "ALLERGEN_CONFLICT");
+    expect((await addToCart(user, add("D0001"))).warnings.join()).toContain("₹300");
+    expect((await previewOrder(user, {})).needs_second_confirmation).toBe(true);
+    // Searching again without the limits does not lift them. Giving new ones does.
+    await rememberSearch(user, {});
+    await expectRefusal(addToCart(user, add("D0003")), "ALLERGEN_CONFLICT");
+    expect((await previewOrder(user, {})).needs_second_confirmation).toBe(true);
+    await rememberSearch(user, { avoid: [], maxPrice: 400 });
+    expect((await previewOrder(user, {})).needs_second_confirmation).toBe(false);
+  });
+
+  test("search limits are forgotten after half an hour", async () => {
+    const user = await newUser();
+    await rememberSearch(user, { avoid: ["tree_nut"], maxPrice: 300 });
+    vi.useFakeTimers({ now: Date.now() + 31 * 60_000, toFake: ["Date"] });
+    try {
+      expect(await rememberSearch(user, {})).toEqual({ searchAvoid: [], searchMaxPrice: null });
+    } finally { vi.useRealTimers(); }
+  });
+
+  test("a dish from another restaurant than the one named is refused", async () => {
+    await expectRefusal(addToCart(await newUser(), { ...add("D0001"), restaurant_id: "R003" }), "INVALID_INPUT");
   });
 
   test("a new limit is checked against food already in the cart", async () => {
@@ -145,6 +172,19 @@ describe("money", () => {
     expect((await placeOrder(user, again.details.confirmation_id as string)).total).toBe(343 * quantity);
   });
 
+  test("a second yes that comes too fast to be human is refused, and works moments later", async () => {
+    vi.stubEnv("SECOND_YES_WAIT_SECONDS", "0.3");
+    const user = await newUser();
+    const again = await expectRefusal(placeOrder(user, (await previewed(user, 6)).confirmation_id), "RECONFIRMATION_REQUIRED");
+    const early = await expectRefusal(placeOrder(user, again.details.confirmation_id as string), "RECONFIRMATION_REQUIRED");
+    // Starting over does not get around the wait.
+    await expectRefusal(placeOrder(user, (await previewOrder(user, {})).confirmation_id), "RECONFIRMATION_REQUIRED");
+    expect(early.message).toContain("STOP");
+    await new Promise((r) => setTimeout(r, 350));
+    expect((await placeOrder(user, (await previewOrder(user, {})).confirmation_id)).total).toBe(343 * 6);
+    vi.unstubAllEnvs();
+  });
+
   test("max_total stops the preview", async () => {
     const user = await newUser();
     await addToCart(user, add("D0001"));
@@ -160,17 +200,20 @@ describe("after ordering", () => {
     const seen = [row!.placedAt, row!.acceptedAt, row!.preparingAt, row!.outForDeliveryAt, row!.deliveredAt]
       .map((at) => orderView(row!, "x", at));
     expect(seen.map((o) => o.status)).toEqual(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]);
-    expect(seen.map((o) => o.can_cancel)).toEqual([true, true, false, false, false]);
+    expect(seen.map((o) => o.can_cancel)).toEqual([true, true, true, false, false]);
+    // Quick enough to watch, and never too quick to cancel.
+    expect(row!.deliveredAt.getTime() - row!.placedAt.getTime()).toBeLessThanOrEqual(65_000);
+    expect(row!.outForDeliveryAt.getTime() - row!.placedAt.getTime()).toBeGreaterThanOrEqual(29_000);
   });
 
-  test("cancelling works early, once, and not after cooking starts", async () => {
+  test("cancelling works once, and not after the food has left", async () => {
     const user = await newUser();
     const first = await placeOrder(user, (await previewed(user)).confirmation_id);
     expect((await cancelOrder(user, first.order_id)).status).toBe("CANCELLED");
     await expectRefusal(cancelOrder(user, first.order_id), "NOT_CANCELLABLE");
 
     const second = await placeOrder(user, (await previewed(user)).confirmation_id);
-    await db.update(orders).set({ preparingAt: new Date(Date.now() - 1), acceptedAt: new Date(Date.now() - 2) })
+    await db.update(orders).set({ acceptedAt: new Date(Date.now() - 3), preparingAt: new Date(Date.now() - 2), outForDeliveryAt: new Date(Date.now() - 1) })
       .where(and(eq(orders.id, second.order_id)));
     await expectRefusal(cancelOrder(user, second.order_id), "NOT_CANCELLABLE");
     expect((await trackOrder(user)).order_id).toBe(second.order_id);

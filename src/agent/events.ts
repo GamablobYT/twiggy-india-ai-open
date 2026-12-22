@@ -61,7 +61,7 @@ export function toolDetail(name: string, outcome: ToolOutcome): string {
     case "search_restaurants": {
       const s = data as SearchOutput;
       if (s.results.length) return `${s.results.length} ${s.results.length === 1 ? "place" : "places"}: ${s.results.slice(0, 3).map((r) => r.name).join(", ")}`;
-      return s.message.split(" Tell the user")[0]!; // the rest is guidance for the model
+      return s.message.split(/ (?:Tell|Ask) the user/)[0]!; // the rest is guidance for the model
     }
     case "get_menu": {
       const m = data as { restaurant: { name: string }; dishes: { safe_for_user: boolean }[] };

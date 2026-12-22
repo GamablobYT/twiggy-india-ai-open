@@ -3,7 +3,8 @@ import { defineConfig } from "vitest/config";
 
 const project = (name: string, env: Record<string, string>) => ({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  test: { name, env, include: ["tests/**/*.test.ts"], testTimeout: 20_000, hookTimeout: 60_000 },
+  // Only the test about it waits before a second yes.
+  test: { name, env: { SECOND_YES_WAIT_SECONDS: "0", ...env }, include: ["tests/**/*.test.ts"], testTimeout: 20_000, hookTimeout: 60_000 },
 });
 
 export default defineConfig({

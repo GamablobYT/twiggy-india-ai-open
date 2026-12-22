@@ -1,13 +1,21 @@
 import { z } from "zod";
+import * as rules from "./rules";
 import { DIETS } from "./safety";
 
 // Input and output shapes shared by the REST API and the MCP server.
 
 const allergenList = z.union([z.array(z.string().max(40)), z.string().max(400).transform((s) => s.split(/[,;]/))]);
-const avoid_allergens = allergenList.optional()
+// Only a list here: offered "a list or text", models send a list written out as text.
+const avoid_allergens = z.array(z.string().max(40)).optional()
   .describe("Extra allergens to avoid for this request, on top of the profile. Can only add limits.");
 
-export const profileInput = z.object({
+const checked = (rule: rules.Rule) => z.string().trim().superRefine((value, ctx) => {
+  const message = rule(value);
+  if (message) ctx.addIssue({ code: "custom", message });
+});
+
+/** For the open test endpoint, which should not fuss over a harmless value. */
+export const evalInput = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   city: z.string().max(40).optional(),
   address: z.string().trim().min(3).max(300).optional(),
@@ -15,12 +23,23 @@ export const profileInput = z.object({
   lng: z.number().min(-180).max(180).optional(),
   diet: z.string().optional(),
   allergens: allergenList.nullish(),
-  budget: z.number().positive().max(100_000).nullish(),
+  // 0 and empty mean "no budget".
+  budget: z.union([z.number(), z.string().trim().transform(Number)]).pipe(z.number().min(0).max(100_000)).nullish(),
+});
+/** For people, with the same rules and messages as the forms. */
+export const profileInput = evalInput.extend({
+  name: checked(rules.checkName).optional(),
+  address: checked(rules.checkAddress).optional(),
+  allergens: allergenList.pipe(z.array(checked(rules.checkAllergy)).max(20)).nullish(),
+  budget: z.number().refine((n) => !rules.checkBudget(String(n)), { error: (i) => rules.checkBudget(String(i.input)) }).nullish(),
 });
 export const signupInput = profileInput.extend({
-  email: z.email().max(200).transform((e) => e.toLowerCase()),
-  password: z.string().min(8).max(200),
+  email: checked(rules.checkEmail).transform((e) => e.toLowerCase()),
+  // Not trimmed: a space can be part of a password.
+  password: z.string().refine((p) => !rules.checkNewPassword(p), { error: (i) => rules.checkNewPassword(String(i.input)) }),
 });
+export const claimInput = signupInput.pick({ name: true, email: true, password: true });
+export const passwordInput = z.object({ current: z.string().max(200), password: signupInput.shape.password });
 export const loginInput = z.object({
   email: z.string().max(200).transform((e) => e.trim().toLowerCase()),
   password: z.string().max(200),
@@ -28,7 +47,7 @@ export const loginInput = z.object({
 
 const dishFilters = {
   veg: z.boolean().optional().describe("true for vegetarian dishes only. The user's profile diet always applies as well."),
-  max_price: z.number().positive().optional().describe("Highest price per dish in rupees."),
+  max_price: z.number().positive().optional().describe("Highest price per dish in rupees. Pass it whenever the user names a price limit."),
   min_spice: z.number().int().min(0).max(5).optional().describe("0 is not spicy, 5 is very spicy. Use 4 for 'spicy'."),
   max_spice: z.number().int().min(0).max(5).optional().describe("Use 1 for 'mild'."),
   max_eta_minutes: z.number().positive().optional().describe("Latest delivery time from now: cooking plus travel."),
@@ -46,12 +65,13 @@ export const searchInput = z.object({
   limit: z.number().int().min(1).max(20).optional().describe("Restaurants to return. Default 6."),
 });
 export const menuInput = z.object({
-  restaurant_id: z.string().max(20).describe("For example R001."),
+  restaurant_id: z.string().max(60).describe("For example R001."),
   ...dishFilters,
 });
 export const addToCartInput = z.object({
   dish_id: z.string().max(20).describe("For example D0001. Dish names repeat, so always use the id."),
-  quantity: z.number().int().min(1).max(50).default(1).describe("How many to add to what is already in the cart."),
+  restaurant_id: z.string().max(20).optional().describe("Optional check: the call fails if the dish is not from this restaurant."),
+  quantity: z.number().int().min(1).max(rules.MAX_QUANTITY).default(1).describe("How many to add to what is already in the cart."),
   avoid_allergens,
   veg_only: z.boolean().optional().describe("Set when the user asks for vegetarian food for this order."),
   replace_cart: z.boolean().optional()
@@ -59,7 +79,7 @@ export const addToCartInput = z.object({
 });
 export const updateCartInput = z.object({
   dish_id: z.string().max(20),
-  quantity: z.number().int().min(0).max(50).describe("The new quantity. 0 removes the dish."),
+  quantity: z.number().int().min(0).max(rules.MAX_QUANTITY).describe("The new quantity. 0 removes the dish."),
 });
 export const previewInput = z.object({
   max_total: z.number().positive().optional()
@@ -91,7 +111,10 @@ export const restaurantView = z.object({
 });
 export const searchOutput = z.object({
   results: z.array(restaurantView.extend({ matching_dishes: z.array(dishView), matching_count: z.number() })),
-  message: z.string(),
+  message: z.string().describe("What was found and what to do next."),
+  applied_filters: z.object({
+    max_price: z.number(), max_eta_minutes: z.number(), min_spice: z.number(), max_spice: z.number(), min_rating: z.number(),
+  }).partial().describe("Limits used, including those read from the query text."),
   left_out: z.object({
     diet: z.number(), allergens: z.record(z.string(), z.number()), closed: z.number(),
     price: z.number(), spice: z.number(), eta: z.number(), rating: z.number(),
@@ -115,7 +138,7 @@ export const cartOutput = z.object({
     veg_type: z.string(), spice_level: z.number(), allergens: z.array(z.string()),
   })),
   item_count: z.number(), total: z.number(), eta_minutes: z.number().nullable(),
-  over_budget: z.boolean(), user_limits: limitsView,
+  over_budget: z.boolean(), warnings: z.array(z.string()), next_step: z.string(), user_limits: limitsView,
 });
 export const previewOutput = z.object({
   confirmation_id: z.string(), expires_at: z.string(),

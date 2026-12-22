@@ -63,6 +63,22 @@ describe("free text", () => {
     const out = await search({ diet: "nonveg", city: "Mumbai" }, { query: "chiken briyani" });
     expect(out.dishes[0]?.name).toMatch(/Chicken Biryani/);
   });
+  test("a whole sentence gives its limits", async () => {
+    const out = await search({ diet: "nonveg", city: "Bengaluru" }, { query: "I'm vegetarian and allergic to peanuts, dairy and soy. Something spicy under ₹1,300 in 45 minutes please" });
+    expect(out.applied_filters).toEqual({ max_price: 1300, max_eta_minutes: 45, min_spice: 4 });
+    expect(out.user_limits).toMatchObject({ diet: "veg", allergens: ["dairy", "peanut", "soy"] });
+  });
+  test.each(["something nice", "make it two", "surprise me", "I'm hungry, order food"])("%s has nothing to search for, so it asks", async (query) => {
+    const out = await search(profile, { query });
+    expect([...out.results, ...out.alternatives]).toEqual([]);
+    expect(out.message).toContain("Ask the user");
+  });
+  test("a word no menu has is reported instead of emptying the results", async () => {
+    const out = await search(profile, { query: "dosa kombucha" });
+    expect(out.dishes.length).toBeGreaterThan(0);
+    expect(out.message).toContain('"kombucha"');
+    expect((await search(profile, { query: "kombucha" })).results).toEqual([]);
+  });
   test("restaurant names do not count as food words", async () => {
     // Biryani Hub 96 in Chennai is a seafood restaurant.
     const out = await search({ diet: "nonveg", city: "Chennai" }, { query: "biryani" });
@@ -74,6 +90,16 @@ test("an unknown restaurant gets suggestions, not a silent swap", async () => {
   const out = await search({ diet: "nonveg", allergens: ["peanut"], city: "Bengaluru" }, { restaurant_name: "Spice House 7" });
   expect(out.results).toEqual([]);
   expect(out.did_you_mean[0]?.restaurant_id).toBe("R007");
+});
+
+test("an unknown restaurant inside a sentence is offered as a question too", async () => {
+  const out = await search({ diet: "nonveg", allergens: ["peanut"], city: "Bengaluru" }, { query: "order from Spice House 7, whatever they recommend" });
+  expect(out.results).toEqual([]);
+  expect(out.did_you_mean[0]?.restaurant_id).toBe("R007");
+  expect(out.message).toContain("Ask the user");
+  const limits = await search({ diet: "nonveg", city: "Bengaluru" }, { query: "dosa from anywhere in 45 minutes" });
+  expect(limits.applied_filters.max_eta_minutes).toBe(45);
+  expect(limits.dishes.length).toBeGreaterThan(0);
 });
 
 test("a restaurant named in the query is found", async () => {

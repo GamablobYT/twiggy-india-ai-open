@@ -11,7 +11,7 @@ import type { ToolOutcome } from "./events";
  * of over the network, which saves a round trip and needs no public URL.
  */
 export async function connectTools(userId: string) {
-  const { token } = await issueToken(userId, "mcp");
+  const { token } = await issueToken(userId, "genie");
   const client = new Client({ name: "genie", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL("http://genie.internal/mcp"), {
     requestInit: { headers: { Authorization: `Bearer ${token}` } },

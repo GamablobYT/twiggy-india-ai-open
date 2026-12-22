@@ -4,7 +4,7 @@ import { forUpdate, getDb, type Db } from "@/db";
 import { cartItems, carts, dishes, restaurants, users, type User } from "@/db/tables";
 import { AppError } from "./errors";
 import { travelMinutes } from "./geo";
-import { assertSafe, dishAllergens, limitsFor, normalizeAllergens } from "./safety";
+import { assertSafe, dishAllergens, findViolation, limitsFor, normalizeAllergens } from "./safety";
 import type { CartOutput, addToCartInput, updateCartInput } from "./schemas";
 
 const MAX_PER_DISH = 50;
@@ -25,12 +25,33 @@ export async function loadCart(tx: Db, userId: string) {
   const lines = await tx.select({ dish: dishes, quantity: cartItems.quantity }).from(cartItems)
     .innerJoin(dishes, eq(cartItems.dishId, dishes.id)).where(eq(cartItems.userId, userId)).orderBy(dishes.id);
   const limits = limitsFor(user!, { avoidAllergens: cart?.avoidAllergens, vegOnly: cart?.vegOnly });
-  return { user: user!, restaurant, lines, limits };
+  return { user: user!, restaurant, lines, limits, searchMaxPrice: cart?.searchMaxPrice ?? null };
 }
 export type LoadedCart = Awaited<ReturnType<typeof loadCart>>;
 
-export function cartView({ user, restaurant, lines, limits }: LoadedCart): CartOutput {
-  const total = lines.reduce((n, l) => n + l.dish.price * l.quantity, 0);
+export const cartTotal = ({ lines }: Pick<LoadedCart, "lines">) => lines.reduce((n, l) => n + l.dish.price * l.quantity, 0);
+
+export const ASK_AGAIN_ABOVE = 2000;
+
+/** What the user should hear about this cart. Each of `serious` takes a second yes. */
+export function cartWarnings(cart: LoadedCart) {
+  const { user, lines, searchMaxPrice: asked } = cart;
+  const total = cartTotal(cart), serious: string[] = [], notes: string[] = [];
+  if (total > ASK_AGAIN_ABOVE) serious.push(`The total of ₹${total} is above ₹${ASK_AGAIN_ABOVE}.`);
+  if (user.budget !== null && total > user.budget) serious.push(`The total of ₹${total} is above the usual budget of ₹${user.budget}.`);
+  if (asked !== null) {
+    const dear = lines.filter((l) => l.dish.price > asked);
+    for (const { dish } of dear) serious.push(`${dish.name} costs ₹${dish.price}, above the ₹${asked} asked for.`);
+    if (!dear.length && total > asked) notes.push(`Each dish is within ₹${asked}, but the total is ₹${total}.`);
+  }
+  return { serious, notes };
+}
+
+export function cartView(cart: LoadedCart): CartOutput {
+  const { user, restaurant, lines, limits } = cart;
+  const total = cartTotal(cart), { serious, notes } = cartWarnings(cart);
+  // The profile can change after a dish was added.
+  const blocked = lines.filter((l) => findViolation(l.dish, limits)).map((l) => `${l.dish.name} no longer fits the profile. Remove it to order.`);
   return {
     restaurant: restaurant && lines.length
       ? { restaurant_id: restaurant.id, name: restaurant.name, is_open: restaurant.isOpen } : null,
@@ -44,12 +65,36 @@ export function cartView({ user, restaurant, lines, limits }: LoadedCart): CartO
     eta_minutes: restaurant && lines.length
       ? Math.max(...lines.map((l) => l.dish.prepMinutes)) + travelMinutes(user, restaurant) : null,
     over_budget: user.budget !== null && total > user.budget,
+    warnings: [...blocked, ...serious, ...notes],
+    next_step: lines.length
+      ? "If this is what the user asked for, call preview_order. If a dish or quantity is wrong, fix it with update_cart_item first."
+      : "The cart is empty. Find a dish with search_restaurants.",
     user_limits: { ...limits, budget: user.budget },
   };
 }
 
 export async function viewCart(user: User) {
   return cartView(await loadCart(await getDb(), user.id));
+}
+
+const SEARCH_LIMITS_LAST_MS = 30 * 60_000;
+
+/**
+ * Keeps what the user just searched for, so that picking a dish by id cannot slip past it.
+ * A model that finds nothing often searches again without the limit. That must not lift it,
+ * so a limit left out of a search stays, until a new one is given, an order is placed or half an hour passes.
+ */
+export async function rememberSearch(user: User, { avoid, maxPrice }: { avoid?: string[]; maxPrice?: number }) {
+  return (await getDb()).transaction(async (tx) => {
+    const cart = await lockCart(tx, user.id), now = new Date();
+    const recent = cart.searchedAt !== null && now.getTime() - cart.searchedAt.getTime() < SEARCH_LIMITS_LAST_MS;
+    const limits = {
+      searchAvoid: avoid ?? (recent ? cart.searchAvoid : []),
+      searchMaxPrice: maxPrice !== undefined ? Math.floor(maxPrice) : recent ? cart.searchMaxPrice : null,
+    };
+    await tx.update(carts).set({ ...limits, searchedAt: now }).where(eq(carts.userId, user.id));
+    return limits;
+  });
 }
 
 /** Checks that apply to the restaurant whenever something is added or ordered. */
@@ -67,8 +112,14 @@ export async function addToCart(user: User, input: z.output<typeof addToCartInpu
   return (await getDb()).transaction(async (tx) => {
     const [found] = await tx.select().from(dishes)
       .innerJoin(restaurants, eq(dishes.restaurantId, restaurants.id)).where(eq(dishes.id, dishId));
-    if (!found) throw new AppError("NOT_FOUND", `No dish has the id ${input.dish_id}.`);
+    if (!found) {
+      throw new AppError("NOT_FOUND", `No dish has the id ${input.dish_id}. Ids look like D0001. Copy one from search_restaurants or get_menu.`);
+    }
     const { dishes: dish, restaurants: restaurant } = found;
+
+    if (input.restaurant_id && input.restaurant_id.trim().toUpperCase() !== restaurant.id) {
+      throw new AppError("INVALID_INPUT", `${dish.id} is ${dish.name} from ${restaurant.name} (${restaurant.id}), not from ${input.restaurant_id}. Nothing was added. Check the dish_id.`);
+    }
 
     const cart = await lockCart(tx, user.id);
     const before = await loadCart(tx, user.id);
@@ -80,6 +131,12 @@ export async function addToCart(user: User, input: z.output<typeof addToCartInpu
     const limits = limitsFor(before.user, extra);
 
     assertSafe(dish, limits);
+    const searched = findViolation(dish, limitsFor(before.user, { avoidAllergens: cart.searchAvoid }));
+    if (searched) {
+      throw new AppError("ALLERGEN_CONFLICT", `${dish.name} contains ${searched.detail.join(" and ")}, which an earlier search ruled out. ` +
+        "Choose another dish. Only if the user says it is fine, search again with avoid_allergens set to [].", { dish_id: dish.id, conflicts: searched.detail });
+    }
+    extra.avoidAllergens = normalizeAllergens([...extra.avoidAllergens, ...cart.searchAvoid]);
     assertCanOrderFrom(restaurant, before.user);
     if (keep) {
       if (cart.restaurantId !== restaurant.id) {
@@ -111,14 +168,17 @@ export async function updateCartItem(user: User, input: z.output<typeof updateCa
       : await tx.update(cartItems).set({ quantity: input.quantity }).where(line).returning();
     if (!changed.length) throw new AppError("NOT_FOUND", `${input.dish_id} is not in the cart.`);
     const after = await loadCart(tx, user.id);
-    if (!after.lines.length) await emptyCart(tx, user.id);
+    if (!after.lines.length) await emptyCart(tx, user.id, false); // often the first half of a swap
     return cartView(after);
   });
 }
 
-export async function emptyCart(tx: Db, userId: string) {
+/** Also forgets the limits given for this order. */
+export async function emptyCart(tx: Db, userId: string, forgetSearch = true) {
   await tx.delete(cartItems).where(eq(cartItems.userId, userId));
-  await tx.update(carts).set({ restaurantId: null, avoidAllergens: [], vegOnly: false }).where(eq(carts.userId, userId));
+  await tx.update(carts).set({
+    restaurantId: null, avoidAllergens: [], vegOnly: false, ...(forgetSearch ? { searchAvoid: [], searchMaxPrice: null, searchedAt: null } : {}),
+  }).where(eq(carts.userId, userId));
 }
 
 export async function clearCart(user: User) {

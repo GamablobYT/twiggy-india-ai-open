@@ -3,11 +3,12 @@ import { latestChat, newChat } from "@/agent/chat";
 import { runTurn } from "@/agent/genie";
 import { pageState } from "@/agent/state";
 import { AppError } from "@/core/errors";
+import { MAX_MESSAGE } from "@/core/rules";
 import { rateLimit, readBody, requireUser, route } from "@/core/http";
 
 export const maxDuration = 120;
 
-const messageInput = z.object({ text: z.string().trim().min(1).max(1000) });
+const messageInput = z.object({ text: z.string().trim().min(1).max(MAX_MESSAGE) });
 
 export const GET = route(async (req) => pageState(await requireUser(req)));
 

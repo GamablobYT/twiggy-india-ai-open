@@ -29,7 +29,7 @@ export const credentials = sqliteTable("credentials", {
   id: text("id").primaryKey().$defaultFn(randomUUID),
   tokenHash: text("token_hash").notNull().unique(),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  kind: text("kind", { enum: ["session", "mcp"] }).notNull(),
+  kind: text("kind", { enum: ["session", "mcp", "genie"] }).notNull(),
   expiresAt: at("expires_at").notNull(),
   createdAt: at("created_at").notNull().$defaultFn(now),
 }, (t) => [index("credentials_user").on(t.userId)]);
@@ -69,6 +69,10 @@ export const carts = sqliteTable("carts", {
   /** Extra limits for this order only. They add to the profile and never relax it. */
   avoidAllergens: list("avoid_allergens").notNull(),
   vegOnly: integer("veg_only", { mode: "boolean" }).notNull().default(false),
+  /** From the latest search: a dish picked afterwards is held to what was asked for. */
+  searchAvoid: list("search_avoid").notNull().default([]),
+  searchMaxPrice: integer("search_max_price"),
+  searchedAt: at("searched_at"),
 });
 
 export const cartItems = sqliteTable("cart_items", {

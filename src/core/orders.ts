@@ -1,15 +1,21 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { forUpdate, getDb } from "@/db";
 import { confirmations, orders, restaurants, type Order, type User } from "@/db/tables";
-import { assertCanOrderFrom, cartView, emptyCart, loadCart, lockCart, type LoadedCart } from "./cart";
+import { assertCanOrderFrom, cartTotal, cartView, cartWarnings, emptyCart, loadCart, lockCart, type LoadedCart } from "./cart";
 import { AppError } from "./errors";
 import { travelMinutes } from "./geo";
 import { assertSafe } from "./safety";
 import type { OrderOutput } from "./schemas";
-import { newOrderId, newSecret, sha256 } from "./secrets";
+import { newConfirmationId, newOrderId, sha256 } from "./secrets";
 
-export const RECONFIRM_ABOVE = 2000;
-const CONFIRMATION_MINUTES = 10;
+export const CONFIRMATION_MINUTES = 10;
+/**
+ * A second yes that comes faster than this did not come from a person: the
+ * assistant answered its own question. An early try changes nothing, so a real
+ * yes still works moments later.
+ */
+export const secondYesWaitMs = () => Number(process.env.SECOND_YES_WAIT_SECONDS ?? 3) * 1000;
+const hashId = (confirmationId: string) => sha256(confirmationId.trim().toUpperCase());
 
 /** Every rule an order must pass. Runs at preview and again when the order is placed. */
 function assertOrderable(cart: LoadedCart) {
@@ -26,17 +32,10 @@ function fingerprint({ user, restaurant, lines, limits }: LoadedCart) {
   ]));
 }
 
-function warningsFor(total: number, budget: number | null) {
-  const warnings: string[] = [];
-  if (total > RECONFIRM_ABOVE) warnings.push(`The total of ₹${total} is above ₹${RECONFIRM_ABOVE}.`);
-  if (budget !== null && total > budget) warnings.push(`The total of ₹${total} is above the user's budget of ₹${budget}.`);
-  return warnings;
-}
-
-function newConfirmation(userId: string, cartHash: string, total: number, level: 1 | 2) {
-  const id = newSecret("cnf");
+function newConfirmation(userId: string, cartHash: string, total: number, level: number, askedAt = new Date()) {
+  const id = newConfirmationId();
   const expiresAt = new Date(Date.now() + CONFIRMATION_MINUTES * 60_000);
-  return { id, expiresAt, row: { tokenHash: sha256(id), userId, cartHash, total, level, expiresAt } };
+  return { id, expiresAt, row: { tokenHash: hashId(id), userId, cartHash, total, level, expiresAt, createdAt: askedAt } };
 }
 
 export async function previewOrder(user: User, input: { max_total?: number }) {
@@ -50,37 +49,52 @@ export async function previewOrder(user: User, input: { max_total?: number }) {
         `The cart costs ₹${view.total}, over the user's limit of ₹${input.max_total}. Change the cart or ask the user.`, { total: view.total });
     }
     // Only the newest preview can be confirmed.
-    await tx.delete(confirmations).where(and(eq(confirmations.userId, user.id), isNull(confirmations.usedAt)));
-    const c = newConfirmation(user.id, fingerprint(cart), view.total, 1);
+    const [last] = await tx.delete(confirmations).where(and(eq(confirmations.userId, user.id), isNull(confirmations.usedAt))).returning();
+    const cartHash = fingerprint(cart);
+    // Previewing the same cart again keeps its place, or the second question would never end.
+    const asked = last?.level === 2 && last.cartHash === cartHash && last.expiresAt > new Date();
+    const c = newConfirmation(user.id, cartHash, view.total, asked ? 2 : 1, asked ? last.createdAt : undefined);
     await tx.insert(confirmations).values(c.row);
-    const warnings = warningsFor(view.total, cart.user.budget);
+    const { serious, notes } = cartWarnings(cart), warnings = [...serious, ...notes];
+    const twice = serious.length > 0 && !asked;
     return {
       confirmation_id: c.id, expires_at: c.expiresAt.toISOString(),
       cart: view, total: view.total, eta_minutes: view.eta_minutes!, delivery_address: cart.user.address,
-      needs_second_confirmation: warnings.length > 0, warnings,
-      next_step: "Show this preview to the user and wait for a clear yes. Only then call place_order with the confirmation_id." +
-        (warnings.length ? " Point out the warnings. The user will be asked a second time before this order goes through." : ""),
+      needs_second_confirmation: twice, warnings,
+      next_step: "STOP. Nothing is ordered yet. Show the user the items, total, address and time, and end your turn. " +
+        "Call place_order with this confirmation_id only after they reply with a clear yes." +
+        (warnings.length ? " Point out the warnings." : "") + (twice ? " The user will be asked a second time before this order goes through." : ""),
     };
   });
 }
 
-/** Turns simulated minutes into a real timeline, so a demo order finishes in a few minutes. */
+/**
+ * The whole order in about a minute, so every status is seen. Slow kitchens and
+ * long rides still take longer. SIM_SLOWDOWN=60 would be close to real time.
+ */
 function simulate(placedAt: Date, prepMinutes: number, travel: number) {
-  const perMinute = Number(process.env.SIM_SECONDS_PER_MINUTE ?? 4);
-  const after = (seconds: number) => new Date(placedAt.getTime() + seconds * 1000);
-  const cooking = 120, out = cooking + prepMinutes * perMinute;
+  const slowdown = Number(process.env.SIM_SLOWDOWN ?? 1);
+  const after = (seconds: number) => new Date(placedAt.getTime() + seconds * slowdown * 1000);
+  const between = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
+  const out = 14 + between(prepMinutes, 15, 25);
   return {
-    placedAt, acceptedAt: after(45), preparingAt: after(cooking),
-    outForDeliveryAt: after(out), deliveredAt: after(out + travel * perMinute),
+    placedAt, acceptedAt: after(6), preparingAt: after(14),
+    outForDeliveryAt: after(out), deliveredAt: after(out + between(travel, 15, 25)),
   };
 }
 
 /** Finds a confirmation and makes sure it still stands for what is in the cart. */
 async function checkConfirmation(tx: Parameters<typeof loadCart>[0], user: User, confirmationId: string) {
   const [c] = await forUpdate(tx.select().from(confirmations)
-    .where(and(eq(confirmations.tokenHash, sha256(confirmationId.trim())), eq(confirmations.userId, user.id))));
+    .where(and(eq(confirmations.tokenHash, hashId(confirmationId)), eq(confirmations.userId, user.id))));
   if (!c) throw new AppError("INVALID_CONFIRMATION", "That confirmation id is not valid. Call preview_order, show the preview, and get a yes.");
-  if (c.usedAt) throw new AppError("CONFIRMATION_USED", "That confirmation id has already been used. No new order was placed.");
+  if (c.usedAt) {
+    const [done] = await tx.select({ id: orders.id }).from(orders).where(eq(orders.confirmationId, c.id));
+    throw new AppError("CONFIRMATION_USED", done
+      ? `This was already ordered as ${done.id}. Do not order it again. Tell the user it is placed.`
+      : "That confirmation id was replaced when the user had to be asked again. Nothing was ordered. Call preview_order for a new one.",
+      done ? { order_id: done.id } : {});
+  }
   if (c.expiresAt <= new Date()) throw new AppError("CONFIRMATION_EXPIRED", "That confirmation has expired. Call preview_order again.");
   const cart = await loadCart(tx, user.id);
   assertOrderable(cart);
@@ -105,13 +119,16 @@ export async function placeOrder(user: User, confirmationId: string): Promise<Or
   const result = await (await getDb()).transaction(async (tx) => {
     await lockCart(tx, user.id);
     const { c, cart } = await checkConfirmation(tx, user, confirmationId);
+    const warnings = cartWarnings(cart).serious, total = cartTotal(cart);
+    const tooSoon = c.level === 2 && Date.now() - c.createdAt.getTime() < secondYesWaitMs();
+    if (warnings.length && tooSoon) {
+      return { again: { id: confirmationId, expiresAt: c.expiresAt }, warnings, total, tooSoon };
+    }
     await tx.update(confirmations).set({ usedAt: new Date() }).where(eq(confirmations.id, c.id));
-
-    const warnings = warningsFor(c.total, cart.user.budget);
     if (warnings.length && c.level < 2) {
-      const again = newConfirmation(user.id, c.cartHash, c.total, 2);
+      const again = newConfirmation(user.id, c.cartHash, total, 2);
       await tx.insert(confirmations).values(again.row);
-      return { again, warnings, total: c.total };
+      return { again, warnings, total, tooSoon };
     }
 
     const prep = Math.max(...cart.lines.map((l) => l.dish.prepMinutes));
@@ -128,7 +145,9 @@ export async function placeOrder(user: User, confirmationId: string): Promise<Or
   // Reported outside the transaction, because the second confirmation must be saved.
   if (result.again) {
     throw new AppError("RECONFIRMATION_REQUIRED",
-      `Not ordered yet. ${result.warnings.join(" ")} Ask the user again. If they say yes, call place_order with the new confirmation_id.`,
+      `${result.tooSoon ? "Not ordered. That was too fast for the user to have answered." : "Not ordered yet."} ${result.warnings.join(" ")} ` +
+      "STOP: do not call any tool now. End your turn by telling the user this and asking if they still want it. " +
+      "Only after they reply yes, call place_order with this confirmation_id.",
       { confirmation_id: result.again.id, expires_at: result.again.expiresAt.toISOString(), total: result.total, warnings: result.warnings });
   }
   return result.order;
@@ -147,7 +166,7 @@ export function orderView(o: Order, restaurantName: string, now = new Date()): O
     order_id: o.id, status: o.cancelledAt ? "CANCELLED" : current,
     restaurant: { restaurant_id: o.restaurantId, name: restaurantName },
     items: o.items, total: o.total, delivery_address: o.address, eta_minutes: o.etaMinutes,
-    can_cancel: !o.cancelledAt && (current === "PLACED" || current === "ACCEPTED"),
+    can_cancel: !o.cancelledAt && !["OUT_FOR_DELIVERY", "DELIVERED"].includes(current),
     timeline: o.cancelledAt ? [...reached, { status: "CANCELLED", at: o.cancelledAt.toISOString() }] : reached,
   };
 }

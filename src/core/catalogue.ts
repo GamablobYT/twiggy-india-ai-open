@@ -32,13 +32,21 @@ export const clearCatalogueCache = () => (cache = undefined);
 
 const STOP = new Set(("a an the i me my we us you your want need get give order find show some something anything any food foods dish dishes " +
   "item items please for from of in on with and or to under below that is are am near nearby good best nice tasty great light fresh " +
-  "lunch dinner breakfast snack meal eat eating have having like would restaurant restaurants place places two one options option friendly").split(" "));
+  "lunch dinner breakfast snack meal eat eating have having like would restaurant restaurants place places two one options option friendly " +
+  "arrive arrives arriving deliver delivers delivered delivery reach reaches minute minutes min mins hour rupees rs inr office team party " +
+  "family friend friends people kids everyone hungry today tonight now quickly fast quick asap cheap cheapest affordable popular recommended " +
+  "recommend suggest suggestion surprise whatever they them their make it do can could just very really also but so my allergic allergy allergies " +
+  "vegetarian budget max maximum price cost total around about portion portions plate plates serving servings order's i'm").split(" "));
+/** Words that say nothing about what someone wants. A query made only of these is a reason to ask. */
+const NO_HINT = new Set(("a an the i im am me my we us you your it that this want need get give order find show make do can could please for to of in on " +
+  "and with some something anything any whatever surprise recommend suggest food foods dish dishes item items eat eating have having like would " +
+  "nice good best tasty great yummy delicious hungry one two three four five now today just really very so").split(" "));
 const SYNONYMS: Record<string, string> = {
   biriyani: "biryani", briyani: "biryani", biriani: "biryani", dessert: "desserts", sweet: "desserts",
   mithai: "desserts", meetha: "desserts", murgh: "chicken", jhinga: "prawn", shrimp: "prawn", anda: "egg", noodle: "noodles",
 };
 
-const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(" ").filter(Boolean);
+const words = (s: string) => s.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9 ]+/g, " ").split(" ").filter(Boolean);
 const singular = (w: string) => (w.length > 3 ? w.replace(/s$/, "") : w);
 const canon = (w: string) => {
   const s = singular(w);
@@ -70,31 +78,63 @@ function correct(word: string, vocabulary: Set<string>) {
   return best;
 }
 
-type Parsed = { terms: string[]; avoid: string[]; unchecked: string[]; vegOnly: boolean; jain: boolean; minSpice?: number; maxSpice?: number };
+type Parsed = {
+  terms: string[]; unknown: string[]; avoid: string[]; unchecked: string[]; vegOnly: boolean; jain: boolean;
+  minSpice?: number; maxSpice?: number; maxPrice?: number; maxEta?: number; sort?: "price" | "eta";
+};
 
-/** Reads limits written inside the free-text query, so "no peanuts" never searches for peanuts. */
+const LIMIT = String.raw`\b(?:under|below|within|upto|up to|less than|not more than|no more than|at most|max(?:imum)?(?: of)?|budget(?: of| is)?|in)\s*(?:rs\.?|inr|₹)?\s*`;
+const TIME_LIMIT = new RegExp(String.raw`${LIMIT}(\d{1,3})\s*(?:m|min|mins|minutes?)\b`);
+const PRICE_LIMIT = new RegExp(String.raw`${LIMIT}(\d{2,5})\b(?!\s*(?:m|min|mins|minutes?|people|persons?)\b)|₹\s*(\d{2,5})\b|\b(\d{2,5})\s*(?:rs|rupees|bucks|max)\b`);
+const ALSO = String.raw`((?:\s*(?:,|and|or|nor|&)\s*(?:no\s+)?[a-z]+)*)`;
+
+
+/**
+ * Reads limits written inside the free-text query, because a small model often
+ * sends the user's whole sentence. "No peanuts" must never search for peanuts.
+ */
 function parseQuery(query: string, vocabulary: Set<string>): Parsed {
-  const out: Parsed = { terms: [], avoid: [], unchecked: [], vegOnly: false, jain: false };
-  const unwanted = (_: string, word: string) => {
-    if (/^(spicy|spice|hot)$/.test(word)) out.maxSpice = 1;
-    else if (normalizeAllergens([word]).every(isKnownAllergen)) out.avoid.push(word);
-    else out.unchecked.push(word);
-    return " ";
+  const out: Parsed = { terms: [], unknown: [], avoid: [], unchecked: [], vegOnly: false, jain: false };
+  const isAllergen = (word: string) => { const found = normalizeAllergens([word]); return found.length > 0 && found.every(isKnownAllergen); };
+  // "no nuts or dairy, and a coke": the list goes on only while the words are allergens.
+  const unwanted = (_: string, word: string, more: unknown) => {
+    const rest = typeof more === "string" ? more : "";
+    const listed = words(rest).filter((w) => !/^(and|or|nor|no)$/.test(w));
+    const end = listed.findIndex((w) => !isAllergen(w));
+    out.avoid.push(...listed.slice(0, end < 0 ? undefined : end));
+    first(word);
+    return ` ${end < 0 ? "" : listed.slice(end).join(" ")} `;
   };
-  const text = query.toLowerCase()
+  const first = (word: string) => {
+    if (/^(spicy|spice|hot)$/.test(word)) out.maxSpice = 1;
+    else if (isAllergen(word)) out.avoid.push(word);
+    else if (!STOP.has(word)) out.unchecked.push(word);
+  };
+  const text = query.toLowerCase().replace(/['’]/g, "").replace(/(\d),(?=\d{3})/g, "$1")
+    .replace(TIME_LIMIT, (_, minutes) => { out.maxEta = Number(minutes); return " "; })
+    .replace(PRICE_LIMIT, (_, a, b, c) => { out.maxPrice = Number(a ?? b ?? c); return " "; })
     .replace(/\bnon[- ]?veg\w*/g, " ")
-    .replace(/\b(?:no|without|avoid|not)\s+([a-z]+)/g, unwanted)
-    .replace(/\b([a-z]+)[- ]free\b/g, unwanted);
+    .replace(new RegExp(String.raw`\ballergic to\s+([a-z]+)${ALSO}`, "g"), unwanted)
+    .replace(/\b([a-z]+)\s+allerg(?:y|ies)\b/g, (all, word) => (isAllergen(word) ? unwanted("", word, "") : all))
+    .replace(new RegExp(String.raw`\b(?:no|without|avoid|not|(?:cant|cannot|dont) (?:eat|have|want|like))\s+([a-z]+)${ALSO}`, "g"), unwanted)
+    .replace(/\b([a-z]+)[- ]free\b/g, (_, word) => unwanted("", word, ""));
   for (const w of words(text)) {
-    if (/^\d+$/.test(w) || STOP.has(w)) continue;
-    if (w === "vegan") {
+    if (/^(cheap|cheapest|affordable)$/.test(w)) out.sort = "price";
+    if (/^(fast|quick|quickly|fastest|asap)$/.test(w)) out.sort = "eta";
+    if (/^(veg|veggie|vegetarian)$/.test(w)) out.vegOnly = true;
+    else if (/^\d+$/.test(w) || STOP.has(w)) continue;
+    else if (w === "eggless") out.avoid.push("egg");
+    else if (w === "vegan") {
       out.vegOnly = true;
       out.avoid.push("dairy");
-    } else if (/^(veg|veggie|vegetarian)$/.test(w)) out.vegOnly = true;
-    else if (w === "jain") out.jain = true;
+    } else if (w === "jain") out.jain = true;
     else if (/^(spicy|teekha|hot|fiery)$/.test(w)) out.minSpice = 4;
     else if (/^(mild|bland)$/.test(w)) out.maxSpice = 1;
-    else out.terms.push(correct(canon(w), vocabulary));
+    else {
+      const term = correct(canon(w), vocabulary);
+      if (vocabulary.has(term)) out.terms.push(term);
+      else out.unknown.push(w);
+    }
   }
   return out;
 }
@@ -151,10 +191,12 @@ export async function searchRestaurants(user: User, input: SearchInput): Promise
   const vocabulary = new Set(all.flatMap((e) => [...words(e.restaurant.cuisine), ...e.dishes.flatMap((d) => words(d.name))]).map(canon));
   const local = all.filter((e) => e.restaurant.city === user.city);
 
-  // A full restaurant name inside the query counts as naming the restaurant.
+  // A full restaurant name inside the query counts as naming the restaurant. So does "from
+  // Spice House 7", which has the shape of a name here: a near match is offered, never swapped in.
   const queryText = ` ${words(input.query ?? "").join(" ")} `;
   const named = input.restaurant_name ??
-    local.find((e) => queryText.includes(` ${words(e.restaurant.name).join(" ")} `))?.restaurant.name;
+    local.find((e) => queryText.includes(` ${words(e.restaurant.name).join(" ")} `))?.restaurant.name ??
+    / from ((?:(?!in |under |within |below )[a-z]+ ){1,3}\d{1,3}) /.exec(queryText)?.[1];
   const nameKey = named && words(named).join(" ");
   const query = named && input.query ? queryText.replace(` ${nameKey} `, " ") : input.query ?? "";
   const q = parseQuery(query, vocabulary);
@@ -163,14 +205,27 @@ export async function searchRestaurants(user: User, input: SearchInput): Promise
     avoidAllergens: [...(input.avoid_allergens ?? []), ...q.avoid], vegOnly: input.veg || q.vegOnly || q.jain,
   });
   if (q.jain) limits.diet = "jain";
+  // Two limits for the same thing: the stricter one counts.
+  const lower = (a?: number, b?: number) => (a === undefined || b === undefined ? a ?? b : Math.min(a, b));
   const filters: Filters = {
-    ...input, min_spice: input.min_spice ?? q.minSpice, max_spice: input.max_spice ?? q.maxSpice,
+    max_price: lower(input.max_price, q.maxPrice), max_eta_minutes: lower(input.max_eta_minutes, q.maxEta),
+    min_spice: input.min_spice ?? q.minSpice, max_spice: input.max_spice ?? q.maxSpice,
   };
+  const sortBy = input.sort_by ?? q.sort;
+  // "Chicken sushi" finds chicken and says sushi was not found. "Sushi" alone finds nothing.
+  const unknownOnly = q.terms.length === 0 && q.unknown.length > 0;
+  const asked = words(input.query ?? "");
+  const noHint = asked.length > 0 && !named && !input.cuisine && asked.every((w) => NO_HINT.has(w) || /^\d+$/.test(w)) &&
+    Object.values(filters).every((f) => f === undefined) && input.min_rating === undefined;
+  if (noHint) return askFirst(user, limits);
   const cuisineTerms = words(input.cuisine ?? "").filter((w) => !STOP.has(w)).map((w) => correct(canon(w), vocabulary));
 
   const left_out: SearchOutput["left_out"] = { diet: 0, allergens: {}, closed: 0, price: 0, spice: 0, eta: 0, rating: 0 };
   const results: SearchOutput["results"] = [];
+  // Without a price limit in the request, dishes within the user's usual budget come first.
+  const dear = (d: { price: number }) => filters.max_price === undefined && user.budget !== null && d.price > user.budget;
   const spare: (SearchOutput["alternatives"][number] & { score: number })[] = [];
+  const overPrice: SearchOutput["alternatives"] = []; // fine apart from the price
 
   for (const { restaurant: r, dishes: menu } of local) {
     const nameMatches = !nameKey || words(r.name).join(" ") === nameKey;
@@ -182,7 +237,7 @@ export async function searchRestaurants(user: User, input: SearchInput): Promise
     for (const d of menu) {
       const text = [...words(d.name).map(canon), ...cuisine];
       const hits = q.terms.filter((t) => text.includes(t)).length;
-      const matches = nameMatches && cuisineMatches && hits === q.terms.length;
+      const matches = nameMatches && cuisineMatches && !unknownOnly && hits === q.terms.length;
       const violation = findViolation(d, limits);
       const failed = failedFilter(d, travel, filters);
       const lowRated = input.min_rating !== undefined && r.rating < input.min_rating;
@@ -193,10 +248,15 @@ export async function searchRestaurants(user: User, input: SearchInput): Promise
           const sameCuisine = cuisineTerms.length > 0 && cuisineMatches;
           spare.push({
             ...dishView(d, travel), restaurant_id: r.id, restaurant_name: r.name, cuisine: r.cuisine,
-            score: hits * 10 + (sameCuisine ? 10 : 0) + d.rating + r.rating / 5,
+            score: hits * 10 + (sameCuisine ? 10 : 0) + d.rating + r.rating / 5 - (dear(d) ? 6 : 0),
           });
         }
-      } else if (matches) {
+        continue;
+      }
+      if (!violation && failed === "price" && !lowRated && r.isOpen && !failedFilter(d, travel, { ...filters, max_price: undefined })) {
+        overPrice.push({ ...dishView(d, travel), restaurant_id: r.id, restaurant_name: r.name, cuisine: r.cuisine });
+      }
+      if (matches) {
         if (violation?.kind === "diet") left_out.diet++;
         else if (violation) for (const a of violation.detail) left_out.allergens[a] = (left_out.allergens[a] ?? 0) + 1;
         else if (!r.isOpen) left_out.closed++;
@@ -205,25 +265,28 @@ export async function searchRestaurants(user: User, input: SearchInput): Promise
       }
     }
     if (matching.length) {
-      matching.sort((a, b) => input.sort_by === "price" ? a.price - b.price
-        : input.sort_by === "eta" ? a.eta_minutes - b.eta_minutes : b.rating - a.rating);
+      matching.sort((a, b) => sortBy === "price" ? a.price - b.price
+        : sortBy === "eta" ? a.eta_minutes - b.eta_minutes : Number(dear(a)) - Number(dear(b)) || b.rating - a.rating);
       results.push({ ...restaurantView(r, user), matching_dishes: matching.slice(0, 5), matching_count: matching.length });
     }
   }
 
   const first = (r: (typeof results)[number]) => r.matching_dishes[0]!;
   results.sort((a, b) => {
-    switch (input.sort_by) {
+    switch (sortBy) {
       case "price": return first(a).price - first(b).price;
       case "eta": return first(a).eta_minutes - first(b).eta_minutes;
       case "rating": return b.rating - a.rating;
-      default: return (b.rating + first(b).rating - first(b).eta_minutes / 20) - (a.rating + first(a).rating - first(a).eta_minutes / 20);
+      default: return Number(dear(first(a))) - Number(dear(first(b))) || (b.rating + first(b).rating - first(b).eta_minutes / 20) - (a.rating + first(a).rating - first(a).eta_minutes / 20);
     }
   });
 
   const nameFound = !nameKey || local.some((e) => words(e.restaurant.name).join(" ") === nameKey);
   const alternatives: SearchOutput["alternatives"] = [];
-  if (!results.length && nameFound) {
+  // Nothing at all within the price: offer the cheapest instead of leaving the model to guess.
+  const tooDear = !results.length && nameFound && !spare.length && overPrice.length > 0;
+  if (tooDear) alternatives.push(...overPrice.sort((a, b) => a.price - b.price || b.rating - a.rating).slice(0, 3));
+  else if (!results.length && nameFound) {
     // One suggestion per dish name, so the list is not five kinds of the same thing.
     const seen = new Set<string>();
     for (const { score: _, ...s } of spare.sort((a, b) => b.score - a.score)) {
@@ -237,18 +300,37 @@ export async function searchRestaurants(user: User, input: SearchInput): Promise
   return {
     results: results.slice(0, input.limit ?? 6),
     message: explain(results.length, left_out, alternatives.length, nameFound ? undefined : named, user.city, limits) +
+      (tooDear ? ` No dish that is safe for this user costs ₹${filters.max_price} or less. The alternatives are the cheapest, from ₹${alternatives[0]!.price}. ` +
+        "Tell the user they are over the limit, and ask before adding one." : "") +
+      (q.unknown.length ? ` No dish here matches the word${q.unknown.length > 1 ? "s" : ""} ${q.unknown.map((w) => `"${w}"`).join(", ")}` +
+        (unknownOnly ? ". Search again with only a dish or cuisine name." : ", so that part was ignored. Tell the user if it mattered.") : "") +
       (q.unchecked.length ? ` The menu does not say which dishes contain ${q.unchecked.join(" or ")}, so tell the user this was not checked.` : ""),
+    applied_filters: applied(filters, input.min_rating),
     left_out, alternatives,
     did_you_mean: nameFound ? [] : similarRestaurants(named!, local),
     user_limits: limitsView(user, limits),
   };
 }
 
+const applied = (filters: Filters, min_rating?: number) =>
+  Object.fromEntries(Object.entries({ ...filters, min_rating }).filter(([, v]) => v !== undefined)) as SearchOutput["applied_filters"];
+
+/** "Something nice" is not a search. Saying so here stops a small model from ordering whatever comes first. */
+const askFirst = (user: User, limits: Limits): SearchOutput => ({
+  results: [], alternatives: [], did_you_mean: [], applied_filters: {},
+  left_out: { diet: 0, allergens: {}, closed: 0, price: 0, spice: 0, eta: 0, rating: 0 },
+  message: "The request does not say what kind of food. Ask the user one short question, such as which dish or cuisine they feel like. Do not choose for them.",
+  user_limits: limitsView(user, limits),
+});
+
 function explain(
   found: number, out: SearchOutput["left_out"], alternatives: number, missingName: string | undefined, city: string, limits: Limits,
 ) {
   if (missingName) return `There is no restaurant called "${missingName}" in ${city}. Ask the user whether they meant one in did_you_mean.`;
-  if (found) return `${found} restaurant${found === 1 ? "" : "s"} in ${city} with dishes that are safe for this user.`;
+  if (found) {
+    return `${found} restaurant${found === 1 ? "" : "s"} in ${city} with dishes that are safe for this user. ` +
+      "Pick a dish_id from matching_dishes and call add_to_cart.";
+  }
   const reasons = [
     ...Object.entries(out.allergens).map(([a, n]) => findViolationText(a, n, limits)),
     out.diet && `${out.diet} do not fit the ${limits.diet} diet`,
@@ -268,9 +350,11 @@ const findViolationText = (allergen: string, n: number, limits: Limits) =>
     : `${n} contain ${allergen}`;
 
 export async function getMenu(user: User, input: MenuInput) {
-  const id = input.restaurant_id.trim().toUpperCase();
-  const entry = (await catalogue()).find((e) => e.restaurant.id === id);
-  if (!entry) throw new AppError("NOT_FOUND", `No restaurant has the id ${input.restaurant_id}.`);
+  const id = input.restaurant_id.trim().toUpperCase(), name = words(input.restaurant_id).join(" ");
+  const all = await catalogue();
+  const entry = all.find((e) => e.restaurant.id === id) ??
+    all.find((e) => e.restaurant.city === user.city && words(e.restaurant.name).join(" ") === name);
+  if (!entry) throw new AppError("NOT_FOUND", `No restaurant has the id ${input.restaurant_id}. Ids look like R001. Copy one from search_restaurants.`);
 
   const limits = limitsFor(user, { avoidAllergens: input.avoid_allergens, vegOnly: input.veg });
   const travel = travelMinutes(user, entry.restaurant);

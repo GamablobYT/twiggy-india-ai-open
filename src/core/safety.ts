@@ -28,7 +28,7 @@ const NOTHING = new Set(["", "none", "no", "nil", "na", "n/a", "nothing"]);
 export function normalizeAllergens(input: readonly string[]): string[] {
   const out = new Set<string>();
   for (const raw of input.flatMap((s) => s.split(/[,;]/))) {
-    const word = raw.toLowerCase().replace(/[_-]+/g, " ").replace(/\ballerg(y|ies|ic|en|ens)\b/g, "").trim();
+    const word = raw.toLowerCase().replace(/^[\s"'`[\]{}]+|[\s"'`[\]{}]+$/g, "").replace(/[_-]+/g, " ").replace(/\ballerg(y|ies|ic|en|ens)\b/g, "").trim();
     if (NOTHING.has(word)) continue;
     const forms = [word, word.replace(/s$/, ""), word.replace(/ies$/, "y")];
     const hits = ALLERGENS.filter((a) => WORDS[a].some((w) => forms.includes(w)));

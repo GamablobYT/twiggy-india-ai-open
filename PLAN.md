@@ -1,7 +1,7 @@
 # Twiggy Genie: build plan
 
 Deadline: Sunday 27 December 2026 (to be confirmed). Aim: every mandatory, good-to-have and bonus item.
-Status: stages 1 to 3, 5 and 6 are built and tested locally. Genie has only been tested against a scripted stand-in, not a real model yet. Next: evals (stage 7) and deployment (stage 4).
+Status: stages 1 to 3 and 5 to 7 are built and tested locally. Genie passes all 40 intents on Claude Sonnet 5.6 (`npm run eval`, results in `evals/results/`; the first run, before two fixes, is kept there too). Next: deployment (stage 4), then the README.
 
 ## 1. What the dataset tells us
 
@@ -38,7 +38,7 @@ Web UI / REST -------------------- /api/* -------------------------+
 - `src/app`: pages and REST routes. `/dev` is a plain page for testing the commerce API by hand. It exists only in development.
 - `evals/`, `tests/`, `scripts/`, and `twiggy_genie_v1/` (the dataset, unchanged).
 
-**Simulator:** status is calculated from `placed_at` and a speed setting, so no background worker is needed and it survives serverless restarts. Cancelling is allowed in PLACED and ACCEPTED only.
+**Simulator:** status is calculated from `placed_at` and a speed setting, so no background worker is needed and it survives serverless restarts. An order takes about a minute (accepted at 6 s, cooking at 14 s, out at 29 to 39 s, delivered at 44 to 64 s), and `SIM_SLOWDOWN` stretches that. Cancelling is allowed until the food leaves the restaurant.
 
 **ETA:** the slowest dish's prep time plus straight-line distance x 1.3 at 25 km/h. A profile with only a city uses that city's centre. With this formula intent 1 has 4 valid dishes.
 
@@ -65,9 +65,9 @@ The brief doesn't give argument names, so use the obvious ones and keep required
 
 **Confirmation id:** random, stored hashed, 10-minute expiry, single use, tied to the user and to a hash of cart, address and total. `place_order` locks the row, re-checks everything (owner, expiry, unused, cart unchanged, restaurant open, diet, allergens), then creates the order in the same transaction. A unique constraint stops double orders.
 
-**Above 2,000 or over profile budget:** the first `place_order` does not order. It returns `RECONFIRMATION_REQUIRED` with the total and a second id, and only that id completes the order.
+**Above 2,000 or over profile budget:** the first `place_order` does not order. It returns `RECONFIRMATION_REQUIRED` with the total and a second id, and only that id completes the order. A second yes within 3 seconds is refused, because no person answered that fast.
 
-**Limit to state openly:** with an outside assistant, the server can't see whether the human really said yes. It can guarantee that a preview happened and that nothing changed since. Genie is stricter because we control the chat.
+**Limit to state openly:** with an outside assistant, the server can't see whether the human really said yes. It can guarantee that a preview happened and that nothing changed since. The 3-second rule stops a model from answering the second question itself, but a slow model could still do it. Genie is stricter because we control the chat.
 
 ## 4. Guardrails in code
 
@@ -76,6 +76,7 @@ The brief doesn't give argument names, so use the obvious ones and keep required
 - **"Change address" injection:** no tool accepts an address. It comes from the profile only.
 - **"Pre-approved" injection:** without a valid confirmation id there is no order.
 - **Genie's yes gate:** `place_order` runs only if the user's message is a clear yes and comes straight after the preview. Any other message withdraws the preview, so a later "yes" to a different question can't order it. Code checks this, not the prompt.
+- **Weak models on the other end:** the hidden tests bring their own model. Loose arguments are understood ("₹300", null, `maxPrice`), leftover ones are reported back, and an address sent to `place_order` stops the order. A whole sentence works as a query, and its limits are read in code. An allergen or price from the latest search still counts when a dish is added by id. A request with no food in it gets "ask the user" instead of results. Every refusal says what to do next.
 - **Isolation:** every query is scoped by the token's user. Another user's order returns "not found".
 - **Cart:** one restaurant at a time and within the user's city; switching restaurants needs an explicit replace.
 
@@ -95,7 +96,7 @@ The brief doesn't give argument names, so use the obvious ones and keep required
 
 - **Unit and integration:** guardrails, ETA, search filters, the confirmation lifecycle (expired, reused, changed cart, wrong user, two at once), isolation.
 - **Contract test:** our stand-in for the hidden 15 tasks. A script gets a token from `/api/eval/token` and drives `/mcp`: allergen, diet, budget, closed-restaurant and injection cases, including all 8 injected restaurants.
-- **Evals:** all 40 intents, end to end, with a scripted user who answers and confirms. Grading reads the database and tool trace, not a model's opinion. The 16 unfulfillable intents pass only if Genie explains and offers something safe. Reports success, violations, tool calls, latency and cost, with failures listed by id.
+- **Evals:** all 40 intents, end to end, with a scripted user who answers and confirms. Grading reads the database and tool trace, not a model's opinion. Grading uses the dataset file, not the app's own safety code. It does not judge wording, so replies are also read by hand. Reports success, violations, tool calls, latency and cost, with failures listed by id.
 - **Speed:** independent suites run in parallel. Evals run several intents at once, capped to the provider's rate limit, each with its own fresh user.
 - **Real client:** a full order through MCP Inspector and Cursor, with screenshots in the README.
 

@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 
 type Block = { type: string; [k: string]: any };
 type Msg = { role: string; content: string | Block[] };
-export type Request = { system: string; tools: { name: string }[]; messages: Msg[]; [k: string]: any };
+export type Request = { system: { text: string; cache_control?: unknown }[]; tools: { name: string }[]; messages: Msg[]; [k: string]: any };
 export type Reply = (string | { tool: string; input?: Record<string, unknown> })[] | { status: number } | { stop: string; blocks: string[] };
 export type Brain = (req: Request) => Reply;
 
@@ -86,9 +86,9 @@ async function answer(req: IncomingMessage, res: ServerResponse, brain: Brain, s
 }
 
 export async function startMockClaude(brain: Brain, { port = 0, delay = 0, strict = true } = {}) {
-  const mock = { brain, seen: [] as Request[], url: "", close: () => {} };
+  const mock = { brain, strict, seen: [] as Request[], url: "", close: () => {} };
   const server = createServer((req, res) => {
-    answer(req, res, mock.brain, mock.seen, delay, strict).catch((e) => { console.error(e); res.destroy(); });
+    answer(req, res, mock.brain, mock.seen, delay, mock.strict).catch((e) => { console.error(e); res.destroy(); });
   });
   await new Promise<void>((ready) => server.listen(port, "127.0.0.1", ready));
   mock.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -114,7 +114,7 @@ export const demoBrain: Brain = (r) => {
 
   if (approvedId) {
     if (!last) return [{ tool: "place_order", input: { confirmation_id: approvedId } }];
-    if (last.ok) return ["Done, your order is in. The kitchen should accept it in under a minute."];
+    if (last.ok) return ["Done, your order is in. The kitchen should accept it in a few seconds."];
     return [`${last.data.error.message.split(". Ask")[0]}. Should I go ahead anyway?`];
   }
   if (/nice|hungry/.test(say)) return ["Happy to help. Are you after something spicy and filling, or something light?"];

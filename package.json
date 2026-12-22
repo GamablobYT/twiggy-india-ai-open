@@ -14,7 +14,8 @@
     "test:postgres": "vitest run --project postgres",
     "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle.sqlite.config.ts",
     "db:setup": "tsx scripts/db-setup.ts",
-    "contract": "tsx scripts/contract.ts"
+    "contract": "tsx scripts/contract.ts",
+    "eval": "tsx evals/run.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.24.0",

@@ -1,11 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { CONFIRMATION_MINUTES, secondYesWaitMs } from "@/core/orders";
 import type { CartOutput, PreviewOutput } from "@/core/schemas";
 import type { Chat, User } from "@/db/tables";
 import type { PendingOrder } from "@/db/types";
 import { isLive, loadMessages, saveStep, type Message } from "./chat";
 import { isYes } from "./consent";
 import { toolCards, toolDetail, toolLabel, type GenieEvent, type PreviewCard, type ToolOutcome, type TurnStats } from "./events";
-import { SYSTEM, turnNote } from "./prompt";
+import { systemPrompt, turnNote } from "./prompt";
 import { connectTools, readOutcome } from "./tools";
 
 const MODEL = process.env.GENIE_MODEL || "claude-opus-5-6";
@@ -25,7 +26,7 @@ export async function* runTurn(user: User, chat: Chat, text: string): AsyncGener
   const stats: TurnStats = { model: MODEL, tool_calls: 0, ms: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 };
   const tools = await connectTools(user.id);
   try {
-    const history = await loadMessages(chat.id);
+    const history = await loadMessages(chat.id), system = systemPrompt(user);
     const cart = (await tools.call("view_cart", {})).outcome;
     if (!cart.ok) throw new Error(cart.message);
 
@@ -42,7 +43,7 @@ export async function* runTurn(user: User, chat: Chat, text: string): AsyncGener
 
     let fresh: Message[] = [
       { role: "user", content: text },
-      { role: "system", content: turnNote({ city: user.city, cart: cart.data as CartOutput, approved, withdrawn: chat.pending !== null && !approved, now: new Date() }) },
+      { role: "system", content: turnNote({ user, cart: cart.data as CartOutput, approved, withdrawn: chat.pending !== null && !approved, now: new Date() }) },
     ];
     let saved = history.length;
     const save = async () => {
@@ -60,7 +61,7 @@ export async function* runTurn(user: User, chat: Chat, text: string): AsyncGener
       const stream = client().beta.messages.stream({
         model: MODEL,
         max_tokens: 16_000,
-        system: SYSTEM,
+        system,
         tools: tools.definitions,
         messages: [...history, ...fresh],
         cache_control: { type: "ephemeral" },
@@ -109,6 +110,12 @@ export async function* runTurn(user: User, chat: Chat, text: string): AsyncGener
         if (call.name === "place_order" && (!approved || input.confirmation_id !== approved.confirmation_id)) {
           result = { text: NOT_CONFIRMED, outcome: readOutcome(NOT_CONFIRMED, true) };
         } else {
+          if (call.name === "place_order" && approved?.level === 2) {
+            // This yes did come from the user, so a quick one waits here instead of being asked for again.
+            const askedAt = Date.parse(approved.expires_at) - CONFIRMATION_MINUTES * 60_000;
+            const early = askedAt + secondYesWaitMs() - Date.now();
+            if (early > 0) await new Promise((r) => setTimeout(r, early + 50));
+          }
           result = await tools.call(call.name, input);
         }
         const { outcome } = result;
@@ -174,7 +181,7 @@ const client = () => (cached ??= new Anthropic());
 function explainFailure(e: unknown): string {
   console.error("Genie turn failed", e);
   if (e instanceof Anthropic.AuthenticationError || (e instanceof Anthropic.AnthropicError && !(e instanceof Anthropic.APIError))) {
-    return "Genie has no working Claude API key. Add ANTHROPIC_API_KEY to .env.local and restart the server.";
+    return "Genie has no working Claude API key. Add ANTHROPIC_API_KEY to .env and restart the server.";
   }
   if (e instanceof Anthropic.RateLimitError || (e instanceof Anthropic.APIError && e.status === 529)) {
     return "Genie is very busy right now. Wait a few seconds and send that again.";

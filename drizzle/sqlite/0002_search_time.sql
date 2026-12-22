@@ -1,0 +1,1 @@
+ALTER TABLE `carts` ADD `searched_at` integer;

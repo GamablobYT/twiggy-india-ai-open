@@ -7,8 +7,11 @@ export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex"
 export const newSecret = (prefix: string) => `${prefix}_${randomBytes(24).toString("base64url")}`;
 
 const ID_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-export const newOrderId = () =>
-  "ORD-" + Array.from({ length: 8 }, () => ID_CHARS[randomInt(ID_CHARS.length)]).join("");
+const shortId = (prefix: string, length: number) =>
+  prefix + Array.from({ length }, () => ID_CHARS[randomInt(ID_CHARS.length)]).join("");
+export const newOrderId = () => shortId("ORD-", 8);
+/** Short enough for a small model to copy without mistakes. It lasts minutes and works for one user only. */
+export const newConfirmationId = () => shortId("CNF-", 10);
 
 export async function hashPassword(password: string) {
   const salt = randomBytes(16);

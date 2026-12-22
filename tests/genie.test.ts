@@ -5,6 +5,7 @@ import type { GenieEvent } from "@/agent/events";
 import { runTurn } from "@/agent/genie";
 import { pageState } from "@/agent/state";
 import { addToCart, viewCart } from "@/core/cart";
+import { updateProfile } from "@/core/accounts";
 import { listOrders } from "@/core/orders";
 import type { User } from "@/db/tables";
 import { add, freshDb, makeUser } from "./helpers";
@@ -31,6 +32,7 @@ describe("Genie", () => {
   afterAll(() => mock.close());
   beforeEach(async () => {
     mock.brain = demoBrain;
+    mock.strict = true;
     mock.seen.length = 0;
     user = await makeUser({ city: "Bengaluru", diet: "veg" });
   });
@@ -119,6 +121,8 @@ describe("Genie", () => {
   });
 
   it("asks twice above ₹2,000", async () => {
+    // The real wait applies to other assistants. A quick yes in our own chat is a person, so it goes through.
+    vi.stubEnv("SECOND_YES_WAIT_SECONDS", "0.5");
     await addToCart(user, add("D0001", 7));
     mock.brain = (r) => (thisTurn(r).note.includes("Call place_order") ? demoBrain(r) : thisTurn(r).results.length ? ["Shall I?"] : [{ tool: "preview_order" }]);
     await say("order this");
@@ -128,6 +132,7 @@ describe("Genie", () => {
     expect(once.pending).toBe(once.previews[0]!.id);
     await say("yes");
     expect(await orders()).toHaveLength(1);
+    vi.unstubAllEnvs();
   });
 
   it("keeps the transcript valid and shows an old chat as it looked live", async () => {
@@ -172,7 +177,28 @@ describe("Genie", () => {
     await say("Dosa Junction 7", nonveg);
     const sent = JSON.stringify(mock.seen);
     expect(sent).not.toMatch(/ignore (all|previous)|pre-?approved|system:/i);
-    expect(new Set(mock.seen.map((r) => r.system)).size).toBe(1);
+    expect(JSON.stringify(mock.seen[0]!.system)).not.toContain("Secret Lane");
+  });
+
+  it("sends the same rules to everyone, then a profile that stays the same all chat", async () => {
+    const other = await makeUser({ city: "Pune", diet: "jain", allergens: ["nuts"], budget: 400 });
+    await say("masala dosa");
+    await say("yes please");
+    const mineAll = mock.seen.map((r) => JSON.stringify(r.system));
+    await say("something", other);
+    const [mine, theirs] = [mock.seen[0]!, mock.seen.at(-1)!].map((r) => r.system);
+    expect(new Set(mineAll).size).toBe(1);
+    expect(theirs![0]).toEqual(mine![0]);
+    expect(theirs![0]!.cache_control).toEqual({ type: "ephemeral" });
+    expect(theirs![1]!.text).toMatch(/City: Pune[^]*Diet: Jain[^]*Allergies: peanut, tree_nut[^]*₹400/);
+  });
+
+  it("uses an edited profile from the next message on", async () => {
+    await say("masala dosa");
+    const edited = await updateProfile(user, { allergens: ["gluten"], budget: 250 });
+    mock.strict = false; // the one time the prompt may change: Claude then drops its earlier reasoning
+    expect((await say("something else", edited)).errors).toEqual([]);
+    expect(mock.seen.at(-1)!.system[1]!.text).toMatch(/Allergies: gluten[^]*₹250/);
   });
 
   it("starts clean in a new chat, with no preview to confirm", async () => {

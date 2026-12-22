@@ -26,7 +26,7 @@ export const credentials = pgTable("credentials", {
   id: uuid("id").primaryKey().defaultRandom(),
   tokenHash: text("token_hash").notNull().unique(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  kind: text("kind", { enum: ["session", "mcp"] }).notNull(),
+  kind: text("kind", { enum: ["session", "mcp", "genie"] }).notNull(),
   expiresAt: at("expires_at").notNull(),
   createdAt: at("created_at").notNull().defaultNow(),
 }, (t) => [index("credentials_user").on(t.userId)]);
@@ -66,6 +66,10 @@ export const carts = pgTable("carts", {
   /** Extra limits for this order only. They add to the profile and never relax it. */
   avoidAllergens: text("avoid_allergens").array().notNull(),
   vegOnly: boolean("veg_only").notNull().default(false),
+  /** From the latest search: a dish picked afterwards is held to what was asked for. */
+  searchAvoid: text("search_avoid").array().notNull().default([]),
+  searchMaxPrice: integer("search_max_price"),
+  searchedAt: at("searched_at"),
 });
 
 export const cartItems = pgTable("cart_items", {

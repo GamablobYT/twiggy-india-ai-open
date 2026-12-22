@@ -25,6 +25,14 @@ export async function requireUser(req: Request): Promise<User> {
   return user;
 }
 
+/** For account settings. An assistant's token may order food, but never change how its owner logs in. */
+export async function requireSession(): Promise<{ user: User; token: string }> {
+  const token = await sessionToken();
+  const user = token && (await userForToken(token));
+  if (!user) throw new AppError("UNAUTHORIZED", "Log in to change your account.");
+  return { user, token };
+}
+
 export async function readBody<S extends z.ZodType>(req: Request, schema: S): Promise<z.output<S>> {
   const body = await req.json().catch(() => {
     throw new AppError("INVALID_INPUT", "The body must be JSON.");
@@ -41,6 +49,10 @@ export function readQuery<S extends z.ZodType>(req: Request, schema: S): z.outpu
   })));
 }
 
+/** Our own rules are already written for people. The library's messages need the field name. */
+const explain = (e: z.ZodError) =>
+  [...new Set(e.issues.map((i) => (i.code === "custom" ? i.message : `${i.path.join(".") || "body"}: ${i.message}`)))].join(" ");
+
 /** Runs a route handler and turns refusals into JSON errors. */
 export function route<A extends unknown[]>(handler: (req: Request, ...args: A) => Promise<unknown>) {
   return async (req: Request, ...args: A): Promise<Response> => {
@@ -48,7 +60,7 @@ export function route<A extends unknown[]>(handler: (req: Request, ...args: A) =
       const data = await handler(req, ...args);
       return data instanceof Response ? data : Response.json(data);
     } catch (e) {
-      const error = e instanceof z.ZodError ? new AppError("INVALID_INPUT", z.prettifyError(e)) : e;
+      const error = e instanceof z.ZodError ? new AppError("INVALID_INPUT", explain(e)) : e;
       if (error instanceof AppError) return Response.json(error, { status: error.status });
       console.error(e);
       return Response.json({ error: { code: "INTERNAL", message: "Something went wrong." } }, { status: 500 });

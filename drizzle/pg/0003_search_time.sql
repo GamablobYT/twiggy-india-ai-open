@@ -1,0 +1,1 @@
+ALTER TABLE "carts" ADD COLUMN "searched_at" timestamp with time zone;

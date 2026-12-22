@@ -120,8 +120,10 @@
   & .field input:not([type="radio"], [type="checkbox"]), & .field select {
     width: 100%; height: 46px; padding: 0 12px; font-weight: 400; background: var(--paper); border: 1.5px solid #8ea797; border-radius: 10px;
   }
+  & .field > :is(.problem, .hint) { font-weight: 400; font-size: 15px; }
+  & [aria-invalid] { border-color: var(--alarm) !important; box-shadow: 0 0 0 1px var(--alarm); }
   & .money { position: relative; &::before { content: "₹"; position: absolute; left: 12px; line-height: 46px; } & input { padding-left: 27px !important; } }
-  & .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  & .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
   @media (max-width: 480px) { & .pair:has([type="password"]) { grid-template-columns: 1fr; } }
   & .choices {
     display: flex; flex-wrap: wrap; gap: 8px;
@@ -230,6 +232,8 @@
     & .round { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; flex: none; }
   }
 
+  & .left { margin: 0 auto 6px; font-size: 15px; color: var(--ink-soft); }
+
   & .panel h2 { font-size: 27px; }
   & .panel .from { color: #b4c9bb; margin-top: -8px; }
   & .panel .status { font-size: 20px; font-weight: 700; color: #ffd27a; margin: -6px 0 -2px; animation: announce 0.5s cubic-bezier(0.2, 1.5, 0.5, 1); }
@@ -271,10 +275,44 @@
   & dialog {
     border: 0; padding: 0; width: min(580px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); border-radius: 20px; background: var(--pista); color: var(--ink);
     &::backdrop { background: rgb(15 47 40 / 0.6); }
-    & form { display: grid; gap: 17px; padding: 26px; }
-    & h2 { font-size: 29px; margin-bottom: -10px; }
     & .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    & .leave { margin-left: auto; }
+  }
+  & .initial { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--marigold); color: var(--ink); font: 400 15px/1 var(--font-display), serif; }
+
+  /* ---- your profile ---- */
+  & .profile {
+    /* one height for every tab, so the tabs stay under the pointer */
+    height: min(720px, calc(100dvh - 24px)); overflow: hidden auto; scrollbar-width: thin; scrollbar-color: #9db58f transparent;
+    & > header { display: flex; align-items: center; gap: 14px; padding: 22px 26px 16px; }
+    & header .initial { width: 52px; height: 52px; font-size: 27px; }
+    & h2 { flex: 1; min-width: 0; font-size: 26px; overflow-wrap: anywhere; & small { display: block; font: 400 15px/1.4 var(--font-body), sans-serif; color: var(--ink-soft); } }
+    & h3 { font-size: 21px; margin-bottom: -10px; }
+    & > nav { position: sticky; top: 0; z-index: 1; display: flex; gap: 4px; padding: 0 20px; background: var(--pista); border-bottom: 2px solid var(--pista-deep);
+      & button { padding: 10px 14px; font-weight: 500; color: var(--ink-soft); border-bottom: 4px solid transparent; margin-bottom: -2px; }
+      & [aria-current] { color: var(--ink); border-color: var(--rani); }
+    }
+    & form, & .body { display: grid; gap: 18px; }
+    & > div > form, & > .body, & > div > .body { padding: 22px 26px 26px; }
+    & [hidden] { display: none; }
+    & .pair:not(:has(> :nth-child(2))) { grid-template-columns: 1fr; }
+    & textarea { width: 100%; padding: 10px 12px; font-weight: 400; background: var(--paper); border: 1.5px solid #8ea797; border-radius: 10px; resize: vertical; }
+    & .outline { padding: 9px 18px; font-weight: 700; border: 2px solid var(--ink); border-radius: 12px; &:hover:not(:disabled) { background: var(--ink); color: #fff; } }
+    & .done { color: #1d6a3c; font-weight: 500; }
+    & .place { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 18px; background: var(--paper); border-radius: 14px;
+      & p { flex: 1 1 240px; } & b { font-weight: 700; } & span { display: block; font-size: 15px; color: var(--ink-soft); } }
+    & .blank { display: grid; justify-items: center; gap: 18px; padding: 70px 40px; text-align: center; text-wrap: balance; & .mini { width: 84px; } }
+    & .past-orders li { display: flex; gap: 16px; padding: 16px 0; & + li { border-top: 2px dashed #a9bda9; } &:first-child { padding-top: 0; }
+      & > div { flex: 1; min-width: 0; } & .mini { width: 42px; align-self: start; margin-top: 2px; } & .mini-tier { fill: #9db0a6; } & .mini-handle { stroke: #7d938a; } }
+    & .line { display: flex; justify-content: space-between; gap: 12px; & b { font-weight: 700; font-variant-numeric: tabular-nums; } }
+    & .links button, & .keys button { font-weight: 500; padding: 6px 0; margin-right: 20px; text-decoration: underline; text-underline-offset: 4px; }
+    & .section { border-top: 2px solid var(--pista-deep); padding-top: 16px;
+      & summary { font-weight: 700; cursor: pointer; } & > div { display: grid; gap: 14px; padding-top: 14px; } }
+    & pre { margin: 0; padding: 14px 16px; max-height: 240px; overflow: auto; background: var(--night); color: #eaf2e4; border-radius: 12px; font: 400 14px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    & .keys li { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 16px; & button { margin: 0; } }
+    @media (max-width: 480px) {
+      & > header { padding: 16px 18px 10px; } & > nav { padding: 0 8px; & button { flex: 1; padding-inline: 6px; } }
+      & > div > form, & > .body, & > div > .body { padding: 18px; }
+    }
   }
 
   @media (max-width: 960px) {

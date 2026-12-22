@@ -37,6 +37,7 @@
     "src",
     "scripts",
     "tests",
+    "evals",
     "*.ts",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
