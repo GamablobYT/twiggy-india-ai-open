@@ -5,13 +5,16 @@ import type { GenieEvent } from "@/agent/events";
 import type { PageState } from "@/agent/state";
 import type { CartOutput, OrderOutput } from "@/core/schemas";
 import { api, rupees } from "./api";
-import { Arrow, Lamp } from "./art";
-import { HEADLINE, isOver, Preview, Steps, Tracker } from "./cards";
+import { Arrow, Cooker, Lamp, MiniDabba } from "./art";
+import { HEADLINE, isOver, Journey, Preview, SHORT, Steps, Tracker } from "./cards";
 import { Dabba, Tier } from "./dabba";
 import { addEvent, type Part } from "./feed";
 import { allergenName, DIET_NAMES, ProfileFields, tasteFrom, tasteToProfile, type Profile } from "./profile-fields";
 
 const pendingIn = (events: GenieEvent[]) => events.findLast((e) => e.type === "pending")?.id ?? null;
+const CART = "cart";
+/** A finished order stays on the shelf this long, unless it is put away first. */
+const LINGER_MS = 5 * 60_000;
 const byId = (orders: OrderOutput[]) => Object.fromEntries(orders.map((o) => [o.order_id, o]));
 
 export function Genie({ initial }: { initial: PageState }) {
@@ -19,6 +22,8 @@ export function Genie({ initial }: { initial: PageState }) {
   const [feed, setFeed] = useState(() => initial.events.reduce(addEvent, []));
   const [cart, setCart] = useState(initial.cart);
   const [orders, setOrders] = useState(() => byId(initial.orders));
+  const [shelf, setShelf] = useState(initial.shelf); // newest first
+  const [picked, setPicked] = useState(CART);
   const [pending, setPending] = useState(() => pendingIn(initial.events));
   const [ideas, setIdeas] = useState(initial.ideas);
   const [busy, setBusy] = useState(false);
@@ -30,30 +35,47 @@ export function Genie({ initial }: { initial: PageState }) {
   const atBottom = useRef(true);
   const input = useRef<HTMLTextAreaElement>(null);
 
-  const active = Object.values(orders).find((o) => !isOver(o));
+  const kept = shelf.map((id) => orders[id]!);
+  const active = kept.filter((o) => !isOver(o));
 
-  // Live tracking: the server pushes each change of status.
-  const activeId = active?.order_id;
+  // Live tracking: the server pushes each change of status, for every order on its way.
+  const following = active.map((o) => o.order_id).join();
   useEffect(() => {
-    if (!activeId) return;
-    const source = new EventSource(`/api/orders/${activeId}/stream`);
+    if (!following) return;
+    const source = new EventSource("/api/orders/stream");
     source.addEventListener("order", (e) => {
       const order = JSON.parse((e as MessageEvent<string>).data) as OrderOutput;
       setOrders((all) => ({ ...all, [order.order_id]: order }));
-      if (isOver(order)) source.close();
     });
     return () => source.close();
-  }, [activeId]);
+  }, [following]);
+
+  const finished = kept.filter(isOver).map((o) => o.order_id).join();
+  useEffect(() => {
+    if (!finished) return;
+    const timer = setTimeout(() => setShelf((s) => s.filter((id) => !finished.split(",").includes(id))), LINGER_MS);
+    return () => clearTimeout(timer);
+  }, [finished]);
 
   // Follow the reply, unless the user has scrolled up to read something.
   useEffect(() => {
     if (box.current && atBottom.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [feed]);
+  }, [feed, busy]);
 
   function receive(e: GenieEvent) {
-    if (e.type === "cart") setCart(e.cart);
+    if (e.type === "cart") {
+      setCart(e.cart);
+      setPicked(CART);
+    }
     if (e.type === "pending") setPending(e.id);
-    if (e.type === "order") setOrders((all) => ({ ...all, [e.order.order_id]: e.order }));
+    if (e.type === "order") {
+      const { order } = e, id = order.order_id;
+      setOrders((all) => ({ ...all, [id]: order }));
+      setShelf((s) => (s.includes(id) || isOver(order) ? s : [id, ...s]));
+      setPicked(id);
+      // A new order took the cart with it.
+      if (order.status === "PLACED" && !shelf.includes(id)) setCart((c) => ({ ...c, restaurant: null, items: [], item_count: 0, total: 0 }));
+    }
     setFeed((f) => addEvent(f, e));
   }
 
@@ -116,9 +138,11 @@ export function Genie({ initial }: { initial: PageState }) {
   const avoids = profile.allergens.map((a) => allergenName(a).toLowerCase());
   const limits = [DIET_NAMES[profile.diet], avoids.length && `no ${avoids.join(", ")}`, profile.budget && `around ${rupees(profile.budget)}`].filter(Boolean).join(", ");
   const thinking = busy && feed.at(-1)?.from === "user";
-  // The dabba shows the cart, or the order on its way when the cart is empty.
-  const shipped = cart.item_count ? undefined : active;
-  const filled = shipped ? shipped.items.reduce((n, i) => n + i.quantity, 0) : cart.item_count;
+  // One dabba is on show: the one picked last, else the cart, else the newest order. The rest wait on the shelf.
+  const shown = kept.find((o) => o.order_id === picked) ?? (cart.item_count ? undefined : active[0] ?? kept[0]);
+  const waiting = kept.filter((o) => o !== shown);
+  const filled = shown ? shown.items.reduce((n, i) => n + i.quantity, 0) : cart.item_count;
+  const others = waiting.filter((o) => !isOver(o)).length + (shown && cart.item_count ? 1 : 0);
 
   return (
     <div className="genie app">
@@ -151,12 +175,17 @@ export function Genie({ initial }: { initial: PageState }) {
               ))}
             </div>
           ))}
-          {thinking && <div className="reply"><p className="thinking"><Lamp working />Genie is thinking</p></div>}
+          <Cooker on={busy}>{thinking && "Genie is thinking"}</Cooker>
         </div>
 
         <button className="dabba-bar" aria-expanded={panelOpen} onClick={() => setPanelOpen(true)}>
-          <span>{cart.item_count ? `${cart.item_count} in your dabba` : active ? HEADLINE[active.status] : "Your dabba is empty"}</span>
-          <b>{cart.item_count > 0 && rupees(cart.total)}</b>
+          <MiniDabba status={shown?.status} />
+          <span>
+            <b key={shown?.status}>{shown ? HEADLINE[shown.status] : cart.item_count ? `${cart.item_count} in your dabba` : "Your dabba is empty"}</b>
+            {(shown || cart.restaurant) && <small>{(shown ?? cart).restaurant!.name}{others > 0 && ` and ${others} more`}</small>}
+          </span>
+          {!shown && cart.item_count > 0 && <strong>{rupees(cart.total)}</strong>}
+          {shown && shown.status !== "CANCELLED" && <Journey status={shown.status} />}
         </button>
 
         <form className="composer" onSubmit={(e: FormEvent) => { e.preventDefault(); send(draft); }}>
@@ -174,9 +203,10 @@ export function Genie({ initial }: { initial: PageState }) {
       <aside className={`panel ${panelOpen ? "open" : ""}`} aria-label="Your dabba">
         <button className="close" onClick={() => setPanelOpen(false)}>Close</button>
         <h2>Your dabba</h2>
-        <p className="from">{cart.restaurant ? `From ${cart.restaurant.name}` : active ? HEADLINE[active.status] : "Dishes you pick stack up here."}</p>
-        <Dabba city={profile.city} count={`${filled}`} sealed={shipped !== undefined} moving={shipped?.status === "OUT_FOR_DELIVERY"}>
-          {cart.items.map((item) => (
+        {shown ? <p className="status" key={`${shown.order_id} ${shown.status}`} aria-live="polite">{HEADLINE[shown.status]}</p> : null}
+        <p className="from">{shown ? `${shown.restaurant.name}, ${rupees(shown.total)}` : cart.restaurant ? `From ${cart.restaurant.name}` : "Dishes you pick stack up here."}</p>
+        <Dabba id={shown?.order_id ?? CART} city={profile.city} count={`${filled}`} stage={shown?.status ?? "open"}>
+          {!shown && cart.items.map((item) => (
             <Tier key={item.dish_id}>
               <b>{item.name}</b>
               <span className="price">{rupees(item.line_total)}</span>
@@ -187,15 +217,29 @@ export function Genie({ initial }: { initial: PageState }) {
               </span>
             </Tier>
           ))}
-          {shipped?.items.map((i) => <Tier key={i.dish_id}><b>{i.quantity} × {i.name}</b></Tier>)}
+          {shown?.items.map((i) => <Tier key={`${shown.order_id} ${i.dish_id}`}><b>{i.quantity} × {i.name}</b></Tier>)}
           {filled === 0 && <div className="tier hollow">Empty for now</div>}
         </Dabba>
-        {cart.item_count > 0 && <>
+        {!shown && cart.item_count > 0 && <>
           <p className="sum"><span>Total</span><b>{rupees(cart.total)}</b></p>
           <p className="from">About {cart.eta_minutes} min away.{cart.over_budget && ` That's over your usual ${rupees(profile.budget!)}.`}</p>
           {panelError && <p className="problem" role="alert">{panelError}</p>}
           <button className="primary" disabled={busy} onClick={() => send(pending ? "Yes, place the order" : "Show me the order preview")}>{pending ? `Confirm ${rupees(cart.total)}` : "Review and order"}</button>
         </>}
+        {shown && isOver(shown) && <button className="quiet away" onClick={() => setShelf((s) => s.filter((id) => id !== shown.order_id))}>Put it away</button>}
+        {(waiting.length > 0 || (shown && cart.item_count > 0)) && (
+          <section className="shelf" aria-label="Your other dabbas">
+            <h3>Also on the shelf</h3>
+            {shown && cart.item_count > 0 && (
+              <button onClick={() => setPicked(CART)}><MiniDabba /><span><b>{cart.restaurant!.name}</b><small>Not ordered yet, {rupees(cart.total)}</small></span></button>
+            )}
+            {waiting.map((o) => (
+              <button key={o.order_id} onClick={() => setPicked(o.order_id)}>
+                <MiniDabba status={o.status} /><span><b>{o.restaurant.name}</b><small key={o.status}>{SHORT[o.status]}, {rupees(o.total)}</small></span>
+              </button>
+            ))}
+          </section>
+        )}
       </aside>
 
       <ProfileDialog ref={dialog} profile={profile} onSaved={saved} />
@@ -207,7 +251,7 @@ function Piece({ part, live, pending, busy, orders, onReply }: {
   part: Part; live: boolean; pending: string | null; busy: boolean; orders: Record<string, OrderOutput>; onReply: (text: string) => void;
 }) {
   switch (part.kind) {
-    case "text": return <p className="text">{part.text.split(/\*\*(.+?)\*\*/g).map((s, i) => (i % 2 ? <b key={i}>{s}</b> : s))}</p>;
+    case "text": return <p className="text">{part.text.split(/\*\*(.+?)(?:\*\*|$)/g).map((s, i) => (i % 2 ? <b key={i}>{s}</b> : s))}</p>;
     case "steps": return <Steps steps={part.steps} live={live} />;
     case "preview": return <Preview card={part.preview} live={part.id === pending} busy={busy} onReply={onReply} />;
     case "order": return orders[part.orderId] ? <Tracker order={orders[part.orderId]!} /> : null;

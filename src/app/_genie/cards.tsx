@@ -45,7 +45,15 @@ export const HEADLINE: Record<string, string> = {
   PLACED: "Waiting for the restaurant", ACCEPTED: "The restaurant said yes", PREPARING: "Your food is cooking",
   OUT_FOR_DELIVERY: "Your dabba is on its way", DELIVERED: "Delivered. Enjoy!", CANCELLED: "This order was cancelled",
 };
+/** The same in a word or two, for small spaces. */
+export const SHORT: Record<string, string> = { ...Object.fromEntries(STAGES), PLACED: "Waiting", CANCELLED: "Cancelled" };
 export const isOver = (o: OrderOutput) => o.status === "DELIVERED" || o.status === "CANCELLED";
+
+/** How far an order has got, as a thin line of steps. */
+export function Journey({ status }: { status: string }) {
+  const at = STAGES.findIndex(([s]) => s === status);
+  return <span className="journey" aria-hidden="true">{STAGES.map(([id], i) => <u key={id} className={i < at || status === "DELIVERED" ? "past" : i === at ? "now" : ""} />)}</span>;
+}
 
 /** The order's journey. It moves by itself as updates are pushed from the server. */
 export function Tracker({ order }: { order: OrderOutput }) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
-import type { mountTiffin, TiffinState } from "./tiffin";
+import type { mountTiffin, Stage, TiffinState } from "./tiffin";
 
 const CODES: Record<string, string> = { Bengaluru: "BLR", Mumbai: "BOM", Delhi: "DEL", Hyderabad: "HYD", Chennai: "MAA", Pune: "PNQ" };
 
@@ -10,17 +10,15 @@ const CODES: Record<string, string> = { Bengaluru: "BLR", Mumbai: "BOM", Delhi: 
  * It is drawn flat in CSS first, then in 3D once that has loaded and is on screen.
  * Browsers without WebGL keep the flat one.
  */
-export function Dabba({ city, count, sealed = false, moving = false, children }: {
-  city: string; count: string; sealed?: boolean; moving?: boolean; children: ReactNode;
-}) {
+export function Dabba({ id = "", city, count, stage, children }: { id?: string; city: string; count: string; stage: Stage; children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null), stack = useRef<HTMLDivElement>(null);
   const model = useRef<ReturnType<typeof mountTiffin>>(null);
   const code = CODES[city] ?? city;
-  const state = useRef<TiffinState>({ code, count, sealed, moving });
+  const state = useRef<TiffinState>({ id, code, count, stage });
 
   // Runs on every render, because the dishes inside may have changed.
   useEffect(() => {
-    state.current = { code, count, sealed, moving };
+    state.current = { id, code, count, stage };
     model.current?.update(state.current);
   });
 
@@ -46,7 +44,7 @@ export function Dabba({ city, count, sealed = false, moving = false, children }:
   }, []);
 
   return (
-    <div className={`dabba ${sealed ? "sealed" : ""}`} ref={root}>
+    <div className={`dabba ${stage === "open" ? "" : "sealed"}`} ref={root}>
       <div className="dabba-handle" aria-hidden="true" />
       <div className="dabba-lid" aria-hidden="true"><span>{code}</span><i /><span>{count}</span></div>
       <div className="dabba-stack" ref={stack}>{children}</div>
