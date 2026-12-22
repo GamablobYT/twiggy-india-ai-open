@@ -2,7 +2,9 @@ import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, test } from "vitest";
 import { updateProfile } from "@/core/accounts";
 import { addToCart, updateCartItem, viewCart } from "@/core/cart";
-import { cancelOrder, listOrders, orderView, placeOrder, previewOrder, trackOrder } from "@/core/orders";
+import { createEvalUser } from "@/core/accounts";
+import { GET as streamOrders } from "@/app/api/orders/stream/route";
+import { cancelOrder, listOrders, orderView, placeOrder, previewOrder, recentOrders, trackOrder } from "@/core/orders";
 import type { Db } from "@/db";
 import { confirmations, dishes, orders, restaurants, type User } from "@/db/tables";
 import { add, expectRefusal, freshDb, makeUser } from "./helpers";
@@ -172,6 +174,23 @@ describe("after ordering", () => {
       .where(and(eq(orders.id, second.order_id)));
     await expectRefusal(cancelOrder(user, second.order_id), "NOT_CANCELLABLE");
     expect((await trackOrder(user)).order_id).toBe(second.order_id);
+  });
+
+  test("live tracking covers every order, and keeps a finished one for a few minutes", async () => {
+    const { user, token } = await createEvalUser({});
+    const place = async () => (await placeOrder(user, (await previewed(user)).confirmation_id)).order_id;
+    const finish = (id: string, minutesAgo: number) => db.update(orders).set({ deliveredAt: new Date(Date.now() - minutesAgo * 60_000), ...past }).where(eq(orders.id, id));
+    const past = { placedAt: new Date(0), acceptedAt: new Date(1000), preparingAt: new Date(2000), outForDeliveryAt: new Date(3000) };
+    const [old, fresh, cooking] = [await place(), await place(), await place()];
+    await finish(old, 10);
+    await finish(fresh, 1);
+    expect((await recentOrders(user)).map((o) => o.order_id).sort()).toEqual([fresh, cooking].sort());
+
+    // Both are pushed, and the stream ends by itself once nothing is on its way.
+    await cancelOrder(user, cooking);
+    const res = await streamOrders(new Request("http://x/api/orders/stream", { headers: { authorization: `Bearer ${token}` } }));
+    const sent = [...(await res.text()).matchAll(/^data: (.+)$/gm)].map((m) => JSON.parse(m[1]!));
+    expect(Object.fromEntries(sent.map((o) => [o.order_id, o.status]))).toEqual({ [fresh]: "DELIVERED", [cooking]: "CANCELLED" });
   });
 
   test("nobody can see or cancel another user's order", async () => {

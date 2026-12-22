@@ -166,6 +166,12 @@ export async function listOrders(user: User) {
   return rows.map((r) => orderView(r.orders, r.restaurants.name));
 }
 
+export const isOver = (o: OrderOutput) => o.status === "DELIVERED" || o.status === "CANCELLED";
+const RECENT_MS = 5 * 60_000;
+/** On its way, or finished in the last few minutes. */
+export const isRecent = (o: OrderOutput) => !isOver(o) || Date.now() - Date.parse(o.timeline.at(-1)!.at) < RECENT_MS;
+export const recentOrders = async (user: User) => (await listOrders(user)).filter(isRecent);
+
 export async function cancelOrder(user: User, orderId: string) {
   return (await getDb()).transaction(async (tx) => {
     const [row] = await forUpdate(tx.select().from(orders).innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
