@@ -4,7 +4,7 @@ import { updateProfile } from "@/core/accounts";
 import { addToCart, updateCartItem, viewCart } from "@/core/cart";
 import { cancelOrder, listOrders, orderView, placeOrder, previewOrder, trackOrder } from "@/core/orders";
 import type { Db } from "@/db";
-import { confirmations, dishes, orders, restaurants, type User } from "@/db/schema";
+import { confirmations, dishes, orders, restaurants, type User } from "@/db/tables";
 import { add, expectRefusal, freshDb, makeUser } from "./helpers";
 
 let db: Db;

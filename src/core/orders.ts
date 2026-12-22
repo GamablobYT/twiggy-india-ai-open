@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { getDb } from "@/db";
-import { confirmations, orders, restaurants, type Order, type User } from "@/db/schema";
+import { forUpdate, getDb } from "@/db";
+import { confirmations, orders, restaurants, type Order, type User } from "@/db/tables";
 import { assertCanOrderFrom, cartView, emptyCart, loadCart, lockCart, type LoadedCart } from "./cart";
 import { AppError } from "./errors";
 import { travelMinutes } from "./geo";
@@ -78,8 +78,8 @@ function simulate(placedAt: Date, prepMinutes: number, travel: number) {
 export async function placeOrder(user: User, confirmationId: string): Promise<OrderOutput> {
   const result = await (await getDb()).transaction(async (tx) => {
     await lockCart(tx, user.id);
-    const [c] = await tx.select().from(confirmations)
-      .where(and(eq(confirmations.tokenHash, sha256(confirmationId.trim())), eq(confirmations.userId, user.id))).for("update");
+    const [c] = await forUpdate(tx.select().from(confirmations)
+      .where(and(eq(confirmations.tokenHash, sha256(confirmationId.trim())), eq(confirmations.userId, user.id))));
     if (!c) throw new AppError("INVALID_CONFIRMATION", "That confirmation id is not valid. Call preview_order, show the preview, and get a yes.");
     if (c.usedAt) throw new AppError("CONFIRMATION_USED", "That confirmation id has already been used. No new order was placed.");
     if (c.expiresAt <= new Date()) throw new AppError("CONFIRMATION_EXPIRED", "That confirmation has expired. Call preview_order again.");
@@ -152,8 +152,8 @@ export async function listOrders(user: User) {
 
 export async function cancelOrder(user: User, orderId: string) {
   return (await getDb()).transaction(async (tx) => {
-    const [row] = await tx.select().from(orders).innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
-      .where(and(eq(orders.userId, user.id), eq(orders.id, orderId.trim().toUpperCase()))).for("update", { of: orders });
+    const [row] = await forUpdate(tx.select().from(orders).innerJoin(restaurants, eq(orders.restaurantId, restaurants.id))
+      .where(and(eq(orders.userId, user.id), eq(orders.id, orderId.trim().toUpperCase()))), orders);
     if (!row) throw new AppError("NOT_FOUND", `You have no order ${orderId}.`);
     const view = orderView(row.orders, row.restaurants.name);
     if (!view.can_cancel) {

@@ -3,7 +3,7 @@ import { beforeAll, expect, test } from "vitest";
 import { createEvalUser, issueToken, login, revokeToken, signup, updateProfile, userForToken } from "@/core/accounts";
 import { signupInput } from "@/core/schemas";
 import type { Db } from "@/db";
-import { credentials, users } from "@/db/schema";
+import { credentials, users } from "@/db/tables";
 import { expectRefusal, freshDb, makeUser } from "./helpers";
 
 let db: Db;

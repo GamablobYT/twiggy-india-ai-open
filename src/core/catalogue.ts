@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { dishes, restaurants, type Dish, type Restaurant, type User } from "@/db/schema";
+import { dishes, restaurants, type Dish, type Restaurant, type User } from "@/db/tables";
 import { AppError } from "./errors";
 import { distanceKm, travelMinutes } from "./geo";
 import { describeViolation, dishAllergens, findViolation, isKnownAllergen, limitsFor, normalizeAllergens, type Limits } from "./safety";

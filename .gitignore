@@ -2,7 +2,7 @@ node_modules
 .next
 .env*
 !.env.example
-.pglite
+.data
 *.tsbuildinfo
 next-env.d.ts
 .vercel

@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import type { User } from "@/db/schema";
+import type { User } from "@/db/tables";
 import { addToCart, updateCartItem, viewCart } from "@/core/cart";
 import { getMenu, searchRestaurants } from "@/core/catalogue";
 import { AppError } from "@/core/errors";

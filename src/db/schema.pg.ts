@@ -1,6 +1,7 @@
 import {
-  boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid,
+  boolean, doublePrecision, index, integer, json, jsonb, pgTable, primaryKey, text, timestamp, uuid,
 } from "drizzle-orm/pg-core";
+import type { ChatContent, OrderLine, PendingOrder } from "./types";
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
@@ -87,8 +88,6 @@ export const confirmations = pgTable("confirmations", {
   createdAt: at("created_at").notNull().defaultNow(),
 }, (t) => [index("confirmations_user").on(t.userId)]);
 
-export type OrderLine = { dish_id: string; name: string; quantity: number; unit_price: number };
-
 export const orders = pgTable("orders", {
   id: text("id").primaryKey(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -108,7 +107,20 @@ export const orders = pgTable("orders", {
   cancelledAt: at("cancelled_at"),
 }, (t) => [index("orders_user_placed").on(t.userId, t.placedAt)]);
 
-export type User = typeof users.$inferSelect;
-export type Restaurant = typeof restaurants.$inferSelect;
-export type Dish = typeof dishes.$inferSelect;
-export type Order = typeof orders.$inferSelect;
+export const chats = pgTable("chats", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  /** The preview waiting for this user's yes. Code sets and clears it, never the model. */
+  pending: jsonb("pending").$type<PendingOrder>(),
+  createdAt: at("created_at").notNull().defaultNow(),
+}, (t) => [index("chats_user").on(t.userId, t.createdAt)]);
+
+/** The model's own transcript. Rows are only ever added: Claude rejects edited history. */
+export const chatMessages = pgTable("chat_messages", {
+  chatId: uuid("chat_id").notNull().references(() => chats.id, { onDelete: "cascade" }),
+  seq: integer("seq").notNull(),
+  role: text("role", { enum: ["user", "assistant", "system"] }).notNull(),
+  // Not jsonb: that reorders keys, and Claude must get its earlier messages back exactly as they were.
+  content: json("content").$type<ChatContent>().notNull(),
+  createdAt: at("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.chatId, t.seq] })]);

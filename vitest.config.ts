@@ -1,7 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
-export default defineConfig({
+const project = (name: string, env: Record<string, string>) => ({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-  test: { include: ["tests/**/*.test.ts"], testTimeout: 20_000, hookTimeout: 60_000 },
+  test: { name, env, include: ["tests/**/*.test.ts"], testTimeout: 20_000, hookTimeout: 60_000 },
+});
+
+export default defineConfig({
+  test: { projects: [project("sqlite", {}), project("postgres", { TWIGGY_TEST_POSTGRES: "1" })] },
 });

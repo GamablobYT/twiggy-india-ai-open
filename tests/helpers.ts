@@ -2,12 +2,25 @@ import { expect } from "vitest";
 import { createEvalUser } from "@/core/accounts";
 import { clearCatalogueCache } from "@/core/catalogue";
 import { AppError, type ErrorCode } from "@/core/errors";
-import { useMemoryDb } from "@/db";
+import { useDb, type Db } from "@/db";
+import { onPostgres } from "@/db/dialect";
 import { seed } from "@/db/seed";
+
+/** Postgres is what we deploy on, so every test runs on it as well as on SQLite. */
+async function memoryDb(): Promise<Db> {
+  if (!onPostgres) return (await import("@/db/sqlite")).openSqlite(":memory:");
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { drizzle } = await import("drizzle-orm/pglite");
+  const { migrate } = await import("drizzle-orm/pglite/migrator");
+  const db = drizzle(new PGlite());
+  await migrate(db, { migrationsFolder: "./drizzle/pg" });
+  return db as unknown as Db;
+}
 
 /** A private in-memory database with the full dataset. */
 export async function freshDb() {
-  const db = await useMemoryDb();
+  const db = await memoryDb();
+  useDb(db);
   await seed(db);
   clearCatalogueCache();
   return db;

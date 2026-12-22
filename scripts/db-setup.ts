@@ -9,7 +9,7 @@ if (url) {
   const { migrate } = await import("drizzle-orm/node-postgres/migrator");
   const client = new Client({ connectionString: url });
   await client.connect();
-  await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
+  await migrate(drizzle(client), { migrationsFolder: "./drizzle/pg" });
   await client.end();
 }
 console.log("Seeded", await seed(await getDb()));

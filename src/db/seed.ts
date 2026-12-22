@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { getTableColumns, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { Db } from "./index";
-import { dishes, restaurants } from "./schema";
+import { dishes, restaurants } from "./tables";
 
 const DATA = "./twiggy_genie_v1";
 const readJson = async (file: string) => JSON.parse(await readFile(`${DATA}/${file}`, "utf8"));

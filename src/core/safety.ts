@@ -1,4 +1,4 @@
-import type { Dish, User } from "@/db/schema";
+import type { Dish, User } from "@/db/tables";
 import { AppError } from "./errors";
 
 /** Allergens we can check. `fish` is ours: the dataset has fish dishes but no fish tag. */

@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { z } from "zod";
-import { getDb, type Db } from "@/db";
-import { cartItems, carts, dishes, restaurants, users, type User } from "@/db/schema";
+import { forUpdate, getDb, type Db } from "@/db";
+import { cartItems, carts, dishes, restaurants, users, type User } from "@/db/tables";
 import { AppError } from "./errors";
 import { travelMinutes } from "./geo";
 import { assertSafe, dishAllergens, limitsFor, normalizeAllergens } from "./safety";
@@ -12,7 +12,7 @@ const MAX_PER_DISH = 50;
 /** Creates the cart row if needed and locks it, so changes to one cart happen in turn. */
 export async function lockCart(tx: Db, userId: string) {
   await tx.insert(carts).values({ userId, avoidAllergens: [] }).onConflictDoNothing();
-  const [cart] = await tx.select().from(carts).where(eq(carts.userId, userId)).for("update");
+  const [cart] = await forUpdate(tx.select().from(carts).where(eq(carts.userId, userId)));
   return cart!;
 }
 

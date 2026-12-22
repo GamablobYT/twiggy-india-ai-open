@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { z } from "zod";
-import type { User } from "@/db/schema";
+import type { User } from "@/db/tables";
 import { issueToken, userForToken } from "./accounts";
 import { AppError } from "./errors";
 

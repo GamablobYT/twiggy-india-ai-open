@@ -1,7 +1,7 @@
 import { and, eq, gt } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "@/db";
-import { credentials, users, type User } from "@/db/schema";
+import { credentials, users, type User } from "@/db/tables";
 import { AppError } from "./errors";
 import { CITIES, CITY_NAMES, distanceKm, parseCity } from "./geo";
 import { DIETS, normalizeAllergens, type Diet } from "./safety";
