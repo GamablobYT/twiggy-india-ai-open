@@ -1,6 +1,9 @@
 import type Anthropic from "@anthropic-ai/sdk";
 
-export type OrderLine = { dish_id: string; name: string; quantity: number; unit_price: number };
+export type OrderLine = {
+  dish_id: string; name: string; quantity: number; unit_price: number;
+  veg_type?: "veg" | "egg" | "nonveg"; jain_friendly?: boolean; allergens?: string[];
+};
 
 /** Exactly what is sent to the model, content blocks included. */
 export type ChatContent = NonNullable<Anthropic.Beta.BetaMessageParam["content"]>;

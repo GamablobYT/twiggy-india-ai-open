@@ -2,7 +2,7 @@ import { getDb } from "@/db";
 import { dishes, restaurants, type Dish, type Restaurant, type User } from "@/db/tables";
 import { AppError } from "./errors";
 import { distanceKm, travelMinutes } from "./geo";
-import { describeViolation, dishAllergens, findViolation, isKnownAllergen, limitsFor, normalizeAllergens, type Limits } from "./safety";
+import { describeViolation, dishFacts, findViolation, isKnownAllergen, limitsFor, normalizeAllergens, type Limits } from "./safety";
 import type { DishView, MenuInput, SearchInput, SearchOutput } from "./schemas";
 
 // The catalogue is small and rarely changes, so browsing uses a short-lived
@@ -143,8 +143,7 @@ function parseQuery(query: string, vocabulary: Set<string>): Parsed {
 
 function dishView(d: Dish, travel: number): DishView {
   return {
-    dish_id: d.id, name: d.name, price: d.price, veg_type: d.vegType, jain_friendly: d.jainFriendly,
-    spice_level: d.spiceLevel, allergens: dishAllergens(d), prep_minutes: d.prepMinutes,
+    dish_id: d.id, name: d.name, price: d.price, ...dishFacts(d), spice_level: d.spiceLevel, prep_minutes: d.prepMinutes,
     eta_minutes: d.prepMinutes + travel, rating: d.rating,
   };
 }

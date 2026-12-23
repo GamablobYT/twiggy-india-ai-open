@@ -45,6 +45,9 @@ export function dishAllergens(dish: Pick<Dish, "name" | "allergens">): string[] 
   return isFish && !dish.allergens.includes("fish") ? [...dish.allergens, "fish"] : dish.allergens;
 }
 
+/** The facts that decide whether a dish is safe, as every tool result shows them. */
+export const dishFacts = (dish: Dish) => ({ veg_type: dish.vegType, jain_friendly: dish.jainFriendly, allergens: dishAllergens(dish) });
+
 export type Limits = { diet: Diet; allergens: string[] };
 
 /** The user's profile plus any limits for this request. Extras can only make it stricter. */

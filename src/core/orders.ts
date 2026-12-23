@@ -4,7 +4,7 @@ import { confirmations, orders, restaurants, type Order, type User } from "@/db/
 import { assertCanOrderFrom, cartTotal, cartView, cartWarnings, emptyCart, loadCart, lockCart, type LoadedCart } from "./cart";
 import { AppError } from "./errors";
 import { travelMinutes } from "./geo";
-import { assertSafe } from "./safety";
+import { assertSafe, dishFacts } from "./safety";
 import type { OrderOutput } from "./schemas";
 import { newConfirmationId, newOrderId, sha256 } from "./secrets";
 
@@ -135,7 +135,7 @@ export async function placeOrder(user: User, confirmationId: string): Promise<Or
     const travel = travelMinutes(cart.user, cart.restaurant!);
     const [order] = await tx.insert(orders).values({
       id: newOrderId(), userId: user.id, restaurantId: cart.restaurant!.id, confirmationId: c.id,
-      items: cart.lines.map((l) => ({ dish_id: l.dish.id, name: l.dish.name, quantity: l.quantity, unit_price: l.dish.price })),
+      items: cart.lines.map((l) => ({ dish_id: l.dish.id, name: l.dish.name, quantity: l.quantity, unit_price: l.dish.price, ...dishFacts(l.dish) })),
       total: c.total, address: cart.user.address, etaMinutes: prep + travel, ...simulate(new Date(), prep, travel),
     }).returning();
     await emptyCart(tx, user.id);

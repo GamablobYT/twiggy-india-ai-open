@@ -193,6 +193,19 @@ describe("money", () => {
 });
 
 describe("after ordering", () => {
+  test("carts, previews and orders all say what decides whether a dish is safe", async () => {
+    const user = await newUser(), dosa = { dish_id: "D0001", veg_type: "veg", jain_friendly: false, allergens: [] };
+    const chicken = (await db.select().from(dishes).where(eq(dishes.restaurantId, "R001"))).find((d) => d.vegType === "nonveg")!;
+    await addToCart(user, add(chicken.id));
+    const preview = await previewed(user);
+    expect(preview.cart.items).toEqual(expect.arrayContaining([expect.objectContaining(dosa), expect.objectContaining({ dish_id: chicken.id, veg_type: "nonveg" })]));
+    const order = await placeOrder(user, preview.confirmation_id);
+    // They stay as they were, even if the restaurant changes the recipe later.
+    await db.update(dishes).set({ allergens: ["peanut"] }).where(eq(dishes.id, "D0001"));
+    expect((await trackOrder(user, order.order_id)).items).toEqual(expect.arrayContaining([expect.objectContaining(dosa)]));
+    await db.update(dishes).set({ allergens: [] }).where(eq(dishes.id, "D0001"));
+  });
+
   test("the simulator walks through every status in order", async () => {
     const user = await newUser();
     const placed = await placeOrder(user, (await previewed(user)).confirmation_id);

@@ -4,7 +4,7 @@ import { forUpdate, getDb, type Db } from "@/db";
 import { cartItems, carts, dishes, restaurants, users, type User } from "@/db/tables";
 import { AppError } from "./errors";
 import { travelMinutes } from "./geo";
-import { assertSafe, dishAllergens, findViolation, limitsFor, normalizeAllergens } from "./safety";
+import { assertSafe, dishFacts, findViolation, limitsFor, normalizeAllergens } from "./safety";
 import type { CartOutput, addToCartInput, updateCartInput } from "./schemas";
 
 const MAX_PER_DISH = 50;
@@ -57,7 +57,7 @@ export function cartView(cart: LoadedCart): CartOutput {
       ? { restaurant_id: restaurant.id, name: restaurant.name, is_open: restaurant.isOpen } : null,
     items: lines.map(({ dish, quantity }) => ({
       dish_id: dish.id, name: dish.name, quantity, unit_price: dish.price, line_total: dish.price * quantity,
-      veg_type: dish.vegType, spice_level: dish.spiceLevel, allergens: dishAllergens(dish),
+      ...dishFacts(dish), spice_level: dish.spiceLevel,
     })),
     item_count: lines.reduce((n, l) => n + l.quantity, 0),
     total,

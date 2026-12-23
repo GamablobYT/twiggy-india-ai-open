@@ -66,6 +66,9 @@ const tasks: Record<string, () => Promise<void>> = {
     must(await s.call("add_to_cart", { dish_id: "D0001" }));
     const preview = must(await s.call("preview_order"));
     const order = must(await s.call("place_order", { confirmation_id: preview.confirmation_id }));
+    for (const item of [preview.cart.items[0], order.items[0]]) {
+      assert.deepEqual([item.veg_type, item.jain_friendly, item.allergens], ["veg", false, []]);
+    }
     assert.equal(must(await s.call("track_order", { order_id: order.order_id })).status, "PLACED");
     assert.equal(must(await s.call("cancel_order", { order_id: order.order_id })).status, "CANCELLED");
   },

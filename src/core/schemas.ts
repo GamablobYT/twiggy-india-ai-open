@@ -98,10 +98,11 @@ export const cancelInput = z.object({ order_id: z.string().max(20) });
 const diet = z.enum(DIETS);
 export const limitsView = z.object({ diet, allergens: z.array(z.string()), budget: z.number().nullable() });
 
+/** What decides whether a dish is safe for someone. Always from the dish itself, never from what a model said. */
+const dishFacts = { veg_type: z.enum(["veg", "egg", "nonveg"]), jain_friendly: z.boolean(), allergens: z.array(z.string()) };
+
 export const dishView = z.object({
-  dish_id: z.string(), name: z.string(), price: z.number(),
-  veg_type: z.enum(["veg", "egg", "nonveg"]), jain_friendly: z.boolean(),
-  spice_level: z.number(), allergens: z.array(z.string()),
+  dish_id: z.string(), name: z.string(), price: z.number(), ...dishFacts, spice_level: z.number(),
   prep_minutes: z.number(), eta_minutes: z.number(), rating: z.number(),
 });
 export const restaurantView = z.object({
@@ -135,7 +136,7 @@ export const cartOutput = z.object({
   restaurant: z.object({ restaurant_id: z.string(), name: z.string(), is_open: z.boolean() }).nullable(),
   items: z.array(z.object({
     dish_id: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number(), line_total: z.number(),
-    veg_type: z.string(), spice_level: z.number(), allergens: z.array(z.string()),
+    ...dishFacts, spice_level: z.number(),
   })),
   item_count: z.number(), total: z.number(), eta_minutes: z.number().nullable(),
   over_budget: z.boolean(), warnings: z.array(z.string()), next_step: z.string(), user_limits: limitsView,
@@ -148,7 +149,11 @@ export const previewOutput = z.object({
 export const orderOutput = z.object({
   order_id: z.string(), status: z.enum(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"]),
   restaurant: z.object({ restaurant_id: z.string(), name: z.string() }),
-  items: z.array(z.object({ dish_id: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number() })),
+  items: z.array(z.object({
+    dish_id: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number(),
+    // Kept as they were when the order was placed. Orders from before these were saved don't have them.
+    ...z.object(dishFacts).partial().shape,
+  })),
   total: z.number(), delivery_address: z.string(), eta_minutes: z.number(), can_cancel: z.boolean(),
   timeline: z.array(z.object({ status: z.string(), at: z.string() })),
 });
