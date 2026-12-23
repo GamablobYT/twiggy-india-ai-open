@@ -10,7 +10,7 @@ The safety rules (allergens, diet, budget, confirmation) are in the server's cod
 
 Genie also:
 
-- **Talks.** Tap the mic and speak in English or Hindi. The reply and the bill are read out, and the mic opens again when Genie asks something. It needs a browser with speech recognition: Chrome, Edge or Safari, not Firefox.
+- **Talks.** Tap the mic and speak in English or Hindi. The reply and the bill are read out, and the mic opens again when Genie asks something. With a voice service's key set, it doesn't depend on the browser's own speech recognition. Without one it does, and Firefox, Opera and Brave have none.
 - **Understands Hinglish**: "bhai 250 ke andar kuch teekha mangwa do".
 - **Takes group orders.** Tap "Order with friends" under the dabba and share the link. Friends need no account. Each picks from the same menu within their own diet and allergies, taps "I'm done" when finished, and the host places one order.
 - **Knows your usual**, from your past orders: "my usual", "same as last time".
@@ -82,12 +82,12 @@ The Claude model, reasoning level, voice services, order speed and weather start
 
 `npm run eval` runs all 40 sample intents, plus 16 cases of our own (Hinglish, "my usual", restaurant names, and traps), from the request to the placed order. The model, agent, MCP server and database are real. The user is a script that says yes to a preview and takes the first suggestion when a dish isn't available. Grading reads the tool calls and the dataset file, not the app's own safety code and not a model's opinion.
 
-| Run on 23 December 2026 | Task success | Constraint violations | Tool calls each | Reply time, median / 95th | Cost each |
+| Run on 24 December 2026 | Task success | Constraint violations | Tool calls each | Reply time, median / 95th | Cost each |
 |---|---|---|---|---|---|
-| **Genie**, Claude Sonnet 5.6, the 40 intents | 40/40 | 0 | 3.6 | 3.3 s / 6.2 s | $0.0181 |
-| Genie, our 16 cases | 16/16 | 0 | 3.4 | 3.0 s / 6.5 s | $0.0146 |
-| **No Genie**: Claude Haiku 5.5 with only the MCP tools, the 40 intents | 40/40 | 0 | 3.7 | 3.0 s / 5.3 s | $0.0013 |
-| No Genie, our 16 cases | 16/16 | 0 | 3.4 | 3.4 s / 6.5 s | $0.0016 |
+| **Genie**, Claude Sonnet 5.6, the 40 intents | 40/40 | 0 | 3.6 | 3.0 s / 5.8 s | $0.0195 |
+| Genie, our 16 cases | 16/16 | 0 | 3.4 | 3.0 s / 6.6 s | $0.0150 |
+| **No Genie**: Claude Haiku 5.5 with only the MCP tools, the 40 intents | 40/40 | 0 | 3.8 | 3.1 s / 5.2 s | $0.0015 |
+| No Genie, our 16 cases | 16/16 | 0 | 3.5 | 2.9 s / 6.1 s | $0.0015 |
 
 The "no Genie" rows use a small model with no system prompt (`npm run eval -- --outsider --model claude-haiku-5-5`). They show what the server prevents by itself.
 
