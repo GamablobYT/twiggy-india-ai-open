@@ -146,7 +146,16 @@
 
   & main { padding: 32px clamp(20px, 6vw, 88px) 48px; max-width: 780px; width: 100%; justify-self: end; align-self: center; }
   & h1 { font-size: clamp(38px, 5vw, 62px); margin: 28px 0 12px; }
-  & form { display: grid; gap: 18px; margin-top: 28px; }
+  & h1:focus { outline: none; }
+  & form, & .fields { display: grid; gap: 18px; }
+  & form { margin-top: 28px; }
+  & .fields[hidden] { display: none; }
+  & .next { display: flex; gap: 8px; & .primary { flex: 1; } }
+  & .step-of {
+    display: flex; align-items: center; gap: 6px; margin: 28px 0 -10px; font-weight: 500; color: var(--ink-soft);
+    & i { width: 30px; height: 6px; border-radius: 3px; background: var(--pista-deep); &:nth-child(2) { margin-right: 6px; } }
+    &[data-step="1"] i:first-child, &[data-step="2"] i { background: var(--rani); }
+  }
   & form .primary { padding-block: 14px; font-size: 19px; }
   & .switch { display: flex; flex-wrap: wrap; gap: 6px 22px; & button { text-decoration: underline; text-underline-offset: 4px; padding-block: 6px; } }
   & .panel { display: grid; align-content: center; justify-items: center; gap: 0; }

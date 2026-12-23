@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { Lamp } from "./art";
 import { Dabba, Tier } from "./dabba";
@@ -8,27 +8,56 @@ import { checkAddress, checkBudget, checkCurrentPassword, checkEmail, checkName,
 import { Field } from "./field";
 import { allergenName, DIET_NAMES, ProfileFields, tasteFrom, tasteToProfile } from "./profile-fields";
 
-type Mode = "guest" | "signup" | "login";
-const BUTTON: Record<Mode, string> = { guest: "Start ordering", signup: "Create account", login: "Log in" };
+/** Signing up has two steps: `signup` asks who you are, then `tastes` asks what you eat. */
+type Mode = "guest" | "signup" | "tastes" | "login";
+const BUTTON: Record<Mode, string> = { guest: "Start ordering", signup: "Continue", tastes: "Create account", login: "Log in" };
+const HELLO: [title: string, lead: string] = ["Tell Genie what you're craving", "It finds a dish that fits your diet, allergies and budget, and orders only when you say yes."];
+const INTRO: Record<Mode, typeof HELLO> = {
+  guest: HELLO, login: HELLO,
+  signup: ["Create your account", "Your orders, chat and food limits stay with you on every device."],
+  tastes: ["What do you eat?", "Genie never picks a dish that breaks your diet or allergies. You can change all of this later in your profile."],
+};
 
 export function Welcome() {
   const [mode, setMode] = useState<Mode>("guest");
   const [taste, setTaste] = useState(tasteFrom());
+  const [address, setAddress] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const signingUp = mode === "signup" || mode === "tastes";
+
+  const moved = useRef(false);
+  function go(next: Mode, problem = "") {
+    moved.current = true;
+    setMode(next);
+    setError(problem);
+  }
+  // A new step starts at its title, for screen readers and for phones that were scrolled down.
+  useEffect(() => {
+    if (!moved.current) return;
+    title.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }, [mode]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (mode === "signup") return go("tastes");
     const form = new FormData(e.currentTarget);
     const login = { email: form.get("email"), password: form.get("password") };
-    const typed = (field: string) => String(form.get(field) ?? "").trim() || undefined;
+    const tastes = tasteToProfile(taste);
     setBusy(true);
     setError("");
     try {
-      await api("POST", `/api/auth/${mode}`, mode === "login" ? login : { ...tasteToProfile(taste), name: typed("name"), address: typed("address"), ...(mode === "signup" ? login : {}) });
+      if (mode === "login") await api("POST", "/api/auth/login", login);
+      // The account is only made here, so nobody gets one before saying what they are allergic to.
+      else if (mode === "tastes") await api("POST", "/api/auth/signup", { ...tastes, ...login, name: String(form.get("name")).trim(), address: address.trim() || undefined });
+      else await api("POST", "/api/auth/guest", tastes);
       window.location.reload();
     } catch (err) {
-      setError((err as Error).message);
+      const { message, code } = err as Error & { code?: string };
+      if (code === "EMAIL_TAKEN") go("signup", `${message} Log in, or use another email.`);
+      else setError(message);
       setBusy(false);
     }
   }
@@ -39,30 +68,43 @@ export function Welcome() {
     <div className="genie welcome">
       <main>
         <p className="brand"><Lamp />Twiggy Genie</p>
-        <h1>Tell Genie what you're craving</h1>
-        <p className="lead">It finds a dish that fits your diet, allergies and budget, and orders only when you say yes.</p>
+        {signingUp && <p className="step-of" data-step={mode === "signup" ? 1 : 2}><i /><i />Step {mode === "signup" ? 1 : 2} of 2</p>}
+        <h1 ref={title} tabIndex={-1}>{INTRO[mode][0]}</h1>
+        <p className="lead">{INTRO[mode][1]}</p>
         <form onSubmit={submit}>
-          {mode !== "login" && <ProfileFields value={taste} onChange={setTaste} withCity />}
-          {mode === "signup" && <>
-            <Field label="Name" name="name" autoComplete="name" rule={checkName} />
-            <Field label="Delivery address" name="address" autoComplete="street-address" rule={(v) => (v.trim() ? checkAddress(v) : "")} hint={`Leave empty to use the centre of ${taste.city} for now.`} />
-          </>}
-          {mode !== "guest" && (
-            <div className="pair">
+          {/* Stays in the page during step 2, so nothing typed is lost and password managers can save it. */}
+          {signingUp && (
+            <div className="fields" hidden={mode !== "signup"}>
+              <Field label="Name" name="name" autoComplete="name" rule={checkName} />
               <Field label="Email" name="email" type="email" autoComplete="email" rule={checkEmail} />
-              <Field
-                key={mode} label="Password" name="password" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                rule={mode === "signup" ? checkNewPassword : checkCurrentPassword} hint={mode === "signup" ? "8 characters or more." : undefined}
-              />
+              <Field label="Password" name="password" type="password" autoComplete="new-password" rule={checkNewPassword} hint="8 characters or more." />
             </div>
           )}
+          {mode === "login" && (
+            <div className="pair">
+              <Field label="Email" name="email" type="email" autoComplete="email" rule={checkEmail} />
+              <Field label="Password" name="password" type="password" autoComplete="current-password" rule={checkCurrentPassword} />
+            </div>
+          )}
+          {(mode === "guest" || mode === "tastes") && <ProfileFields value={taste} onChange={setTaste} withCity />}
+          {mode === "tastes" && (
+            <Field
+              label="Delivery address" autoComplete="street-address" value={address} onValue={setAddress}
+              rule={(v) => (v.trim() ? checkAddress(v) : "")} hint={`Leave empty to use the centre of ${taste.city} for now.`}
+            />
+          )}
           {error && <p className="problem" role="alert">{error}</p>}
-          <button className="primary" disabled={busy}>{busy ? "One moment…" : BUTTON[mode]}</button>
-          <p className="switch">
-            {mode !== "guest" && <button type="button" onClick={() => setMode("guest")}>Try it as a guest</button>}
-            {mode !== "signup" && <button type="button" onClick={() => setMode("signup")}>Create an account</button>}
-            {mode !== "login" && <button type="button" onClick={() => setMode("login")}>Log in</button>}
-          </p>
+          <div className="next">
+            {mode === "tastes" && <button type="button" className="quiet" disabled={busy} onClick={() => go("signup")}>Back</button>}
+            <button className="primary" disabled={busy}>{busy ? "One moment…" : BUTTON[mode]}</button>
+          </div>
+          {mode !== "tastes" && (
+            <p className="switch">
+              {mode !== "guest" && <button type="button" onClick={() => go("guest")}>Try it as a guest</button>}
+              {mode !== "signup" && <button type="button" onClick={() => go("signup")}>Create an account</button>}
+              {mode !== "login" && <button type="button" onClick={() => go("login")}>Log in</button>}
+            </p>
+          )}
         </form>
       </main>
       <aside className="panel" aria-hidden="true">
