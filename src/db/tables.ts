@@ -12,11 +12,12 @@ void sameColumns;
 
 const tables = (onPostgres ? pg : sqlite) as typeof pg;
 export const {
-  users, credentials, restaurants, dishes, carts, cartItems, confirmations, orders, chats, chatMessages,
+  users, credentials, restaurants, dishes, carts, cartItems, confirmations, orders, groups, groupMembers, groupItems, chats, chatMessages,
 } = tables;
 
 export type User = typeof pg.users.$inferSelect;
 export type Restaurant = typeof pg.restaurants.$inferSelect;
 export type Dish = typeof pg.dishes.$inferSelect;
 export type Order = typeof pg.orders.$inferSelect;
+export type Group = typeof pg.groups.$inferSelect;
 export type Chat = typeof pg.chats.$inferSelect;

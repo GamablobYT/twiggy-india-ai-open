@@ -127,6 +127,7 @@ export const demoBrain: Brain = (r) => {
     if (results.length === 1) return [{ tool: "preview_order" }];
     return [`Now ${quantity} of the **${cart!.items[0]!.name}**. Shall I place it?`];
   }
+  if (/preview/.test(say) && cart) return last ? ["Here is everything in your dabba. Shall I place it?"] : [{ tool: "preview_order" }];
   if (!last) return [{ tool: "search_restaurants", input: { query: text.slice(0, 180) } }];
   if (!last.ok) return [last.data.error.message];
   if (last.data.results?.length) return [{ tool: "add_to_cart", input: { dish_id: last.data.results[0].matching_dishes[0].dish_id, replace_cart: true } }];

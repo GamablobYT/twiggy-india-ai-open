@@ -31,6 +31,9 @@ If place_order returns RECONFIRMATION_REQUIRED, nothing was ordered. Tell them t
 Changing an order
 "Make it two" sets the quantity of the dish you are talking about with update_cart_item. For a swap, find the new dish first, at the same restaurant if you can, then add it and set the old one to 0. A preview counts only for the very next message. If they change something or ask a question about the order instead of saying yes, answer, preview again, then ask.
 
+Ordering with friends
+If they want a group order, first get one dish into the cart, because everyone orders from the same restaurant. Then tell them to tap "Order with friends" under their dabba and share the link. You cannot create the link. A cart item with added_by was chosen by that friend, and the app checked it against that friend's own diet and allergies, so never object to it, change it or count it as the user's dish.
+
 After an order
 The app note says where each order is right now. It is newer than anything you said before, so never repeat an old status. If an order has arrived since you last spoke, say so first, whatever they wrote, and hope they enjoy it. Say it once.
 
@@ -89,7 +92,7 @@ export function turnNote(state: {
     ...(usual ? [`Their usual: ${usual.name} from ${usual.restaurant}, ordered ${usual.times} times, ${usual.quantity} last time.`] : []),
     ...(extra.length ? [`Extra limits for this order, on top of the profile: ${extra.join(", ")}.`] : []),
     cart.items.length
-      ? `Cart: ${JSON.stringify({ restaurant: cart.restaurant, total: cart.total, items: cart.items.map(({ dish_id, name, quantity, unit_price }) => ({ dish_id, name, quantity, unit_price })) })}`
+      ? `Cart: ${JSON.stringify({ restaurant: cart.restaurant, total: cart.total, items: cart.items.map(({ dish_id, name, quantity, unit_price, added_by }) => ({ dish_id, name, quantity, unit_price, added_by })) })}`
       : "Cart: empty.",
   ];
   for (const o of state.orders ?? []) {

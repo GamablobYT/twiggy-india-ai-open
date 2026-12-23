@@ -9,6 +9,7 @@ export async function pastDishes(user: User, onlyLastOrder = false): Promise<Pas
   const byId = new Map<string, PastDish>();
   for (const o of onlyLastOrder ? orders.slice(0, 1) : orders) {
     for (const i of o.items) {
+      if (i.added_by) continue; // a friend's taste, not theirs
       const seen = byId.get(i.dish_id);
       if (seen) seen.times++;
       else byId.set(i.dish_id, { dish_id: i.dish_id, name: i.name, restaurant_id: o.restaurant.restaurant_id, restaurant: o.restaurant.name, times: 1, quantity: i.quantity });

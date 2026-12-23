@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { forUpdate, getDb } from "@/db";
-import { confirmations, orders, restaurants, type Order, type User } from "@/db/tables";
+import { confirmations, groups, orders, restaurants, type Order, type User } from "@/db/tables";
 import { assertCanOrderFrom, cartTotal, cartView, cartWarnings, emptyCart, loadCart, lockCart, type LoadedCart } from "./cart";
 import { AppError } from "./errors";
 import { travelMinutes } from "./geo";
@@ -22,14 +22,14 @@ const hashId = (confirmationId: string) => sha256(confirmationId.trim().toUpperC
 function assertOrderable(cart: LoadedCart) {
   if (!cart.lines.length || !cart.restaurant) throw new AppError("CART_EMPTY", "The cart is empty.");
   assertCanOrderFrom(cart.restaurant, cart.user);
-  cart.lines.forEach((l) => assertSafe(l.dish, cart.limits));
+  cart.lines.forEach((l) => assertSafe(l.dish, l.limits));
 }
 
 /** Changes if anything the user was shown changes. */
 function fingerprint({ user, restaurant, lines, limits }: LoadedCart) {
   return sha256(JSON.stringify([
     restaurant?.id, user.address, user.lat, user.lng, user.budget, limits,
-    lines.map((l) => [l.dish.id, l.quantity, l.dish.price]),
+    lines.map((l) => [l.dish.id, l.quantity, l.dish.price, l.friend?.id]),
   ]));
 }
 
@@ -136,10 +136,11 @@ export async function placeOrder(user: User, confirmationId: string): Promise<Or
     const travel = travelMinutes(cart.user, cart.restaurant!);
     const [order] = await tx.insert(orders).values({
       id: newOrderId(), userId: user.id, restaurantId: cart.restaurant!.id, confirmationId: c.id,
-      items: cart.lines.map((l) => ({ dish_id: l.dish.id, name: l.dish.name, quantity: l.quantity, unit_price: l.dish.price, ...dishFacts(l.dish) })),
+      items: cart.lines.map((l) => ({ dish_id: l.dish.id, name: l.dish.name, quantity: l.quantity, unit_price: l.dish.price, ...dishFacts(l.dish), ...(l.friend && { added_by: l.friend.name }) })),
       total: c.total, address: cart.user.address, etaMinutes: prep + travel, ...simulate(new Date(), prep, travel),
     }).returning();
     await emptyCart(tx, user.id);
+    if (cart.group) await tx.update(groups).set({ orderId: order!.id }).where(eq(groups.id, cart.group.id));
     return { order: orderView(order!, cart.restaurant!.name) };
   });
 

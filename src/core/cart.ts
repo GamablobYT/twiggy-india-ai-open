@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { z } from "zod";
 import { forUpdate, getDb, type Db } from "@/db";
-import { cartItems, carts, dishes, restaurants, users, type User } from "@/db/tables";
+import { cartItems, carts, dishes, groupItems, groupMembers, groups, restaurants, users, type Group, type User } from "@/db/tables";
 import { AppError } from "./errors";
 import { travelMinutes } from "./geo";
 import { assertSafe, dishFacts, findViolation, limitsFor, normalizeAllergens } from "./safety";
@@ -16,16 +16,31 @@ export async function lockCart(tx: Db, userId: string) {
   return cart!;
 }
 
+/** A forgotten link should not let people add to tomorrow's cart. */
+const JOIN_HOURS = 3;
+export const canStillAdd = (g: Group) => !g.lockedAt && Date.now() - g.createdAt.getTime() <= JOIN_HOURS * 3_600_000;
+
 /** Reads the cart straight from the database, with the dishes as they are now. */
 export async function loadCart(tx: Db, userId: string) {
   const [user] = await tx.select().from(users).where(eq(users.id, userId));
   const [cart] = await tx.select().from(carts).where(eq(carts.userId, userId));
-  const [restaurant] = cart?.restaurantId
-    ? await tx.select().from(restaurants).where(eq(restaurants.id, cart.restaurantId)) : [];
-  const lines = await tx.select({ dish: dishes, quantity: cartItems.quantity }).from(cartItems)
+  const [group] = await tx.select().from(groups).where(and(eq(groups.hostId, userId), isNull(groups.orderId), isNull(groups.endedAt)));
+  const restaurantId = cart?.restaurantId ?? group?.restaurantId;
+  const [restaurant] = restaurantId ? await tx.select().from(restaurants).where(eq(restaurants.id, restaurantId)) : [];
+  const own = await tx.select({ dish: dishes, quantity: cartItems.quantity }).from(cartItems)
     .innerJoin(dishes, eq(cartItems.dishId, dishes.id)).where(eq(cartItems.userId, userId)).orderBy(dishes.id);
   const limits = limitsFor(user!, { avoidAllergens: cart?.avoidAllergens, vegOnly: cart?.vegOnly });
-  return { user: user!, restaurant, lines, limits, searchMaxPrice: cart?.searchMaxPrice ?? null };
+  // In a group order everyone is held to their own limits, for the dishes they added themselves.
+  const friends = !group ? [] : await tx.select({ dish: dishes, quantity: groupItems.quantity, friend: groupMembers }).from(groupItems)
+    .innerJoin(groupMembers, eq(groupItems.memberId, groupMembers.id)).innerJoin(dishes, eq(groupItems.dishId, dishes.id))
+    .where(eq(groupMembers.groupId, group.id)).orderBy(groupMembers.createdAt, dishes.id);
+  const choosing = !group || !canStillAdd(group) ? [] : await tx.select({ name: groupMembers.name }).from(groupMembers)
+    .where(and(eq(groupMembers.groupId, group.id), isNull(groupMembers.doneAt))).orderBy(groupMembers.createdAt);
+  const lines = [
+    ...own.map((l) => ({ ...l, limits, friend: null })),
+    ...friends.map((l) => ({ ...l, limits: limitsFor(l.friend) })),
+  ];
+  return { user: user!, restaurant, group, choosing: choosing.map((m) => m.name), lines, limits, searchMaxPrice: cart?.searchMaxPrice ?? null };
 }
 export type LoadedCart = Awaited<ReturnType<typeof loadCart>>;
 
@@ -40,10 +55,13 @@ export function cartWarnings(cart: LoadedCart) {
   if (total > ASK_AGAIN_ABOVE) serious.push(`The total of ₹${total} is above ₹${ASK_AGAIN_ABOVE}.`);
   if (user.budget !== null && total > user.budget) serious.push(`The total of ₹${total} is above the usual budget of ₹${user.budget}.`);
   if (asked !== null) {
-    const dear = lines.filter((l) => l.dish.price > asked);
+    const own = lines.filter((l) => !l.friend), spent = cartTotal({ lines: own }); // friends never heard about this limit
+    const dear = own.filter((l) => l.dish.price > asked);
     for (const { dish } of dear) serious.push(`${dish.name} costs ₹${dish.price}, above the ₹${asked} asked for.`);
-    if (!dear.length && total > asked) notes.push(`Each dish is within ₹${asked}, but the total is ₹${total}.`);
+    if (!dear.length && spent > asked) notes.push(`Each dish is within ₹${asked}, but the total is ₹${spent}.`);
   }
+  const { choosing } = cart;
+  if (choosing.length) notes.push(`${choosing.join(", ")} ${choosing.length > 1 ? "are" : "is"} still choosing dishes.`);
   return { serious, notes };
 }
 
@@ -51,13 +69,13 @@ export function cartView(cart: LoadedCart): CartOutput {
   const { user, restaurant, lines, limits } = cart;
   const total = cartTotal(cart), { serious, notes } = cartWarnings(cart);
   // The profile can change after a dish was added.
-  const blocked = lines.filter((l) => findViolation(l.dish, limits)).map((l) => `${l.dish.name} no longer fits the profile. Remove it to order.`);
+  const blocked = lines.filter((l) => findViolation(l.dish, l.limits)).map((l) => `${l.dish.name} no longer fits ${l.friend ? `${l.friend.name}'s limits` : "the profile"}. Remove it to order.`);
   return {
     restaurant: restaurant && lines.length
       ? { restaurant_id: restaurant.id, name: restaurant.name, is_open: restaurant.isOpen } : null,
-    items: lines.map(({ dish, quantity }) => ({
+    items: lines.map(({ dish, quantity, friend }) => ({
       dish_id: dish.id, name: dish.name, quantity, unit_price: dish.price, line_total: dish.price * quantity,
-      ...dishFacts(dish), spice_level: dish.spiceLevel,
+      ...dishFacts(dish), spice_level: dish.spiceLevel, ...(friend && { added_by: friend.name }),
     })),
     item_count: lines.reduce((n, l) => n + l.quantity, 0),
     total,
@@ -123,7 +141,12 @@ export async function addToCart(user: User, input: z.output<typeof addToCartInpu
 
     const cart = await lockCart(tx, user.id);
     const before = await loadCart(tx, user.id);
-    const keep = !input.replace_cart && before.lines.length > 0;
+    const own = before.lines.filter((l) => !l.friend);
+    if (before.group && before.group.restaurantId !== restaurant.id) {
+      throw new AppError("CART_RESTAURANT_CONFLICT", `Friends are adding dishes from ${before.restaurant!.name} to this cart, and one order is from one restaurant. ` +
+        `Offer a dish from ${before.restaurant!.name}. To order elsewhere, the user has to end the group order in the app first.`, { cart_restaurant_id: before.group.restaurantId });
+    }
+    const keep = !input.replace_cart && own.length > 0;
     const extra = {
       avoidAllergens: normalizeAllergens([...(keep ? cart.avoidAllergens : []), ...(input.avoid_allergens ?? [])]),
       vegOnly: (keep && cart.vegOnly) || input.veg_only === true,
@@ -145,12 +168,12 @@ export async function addToCart(user: User, input: z.output<typeof addToCartInpu
           { cart_restaurant_id: cart.restaurantId });
       }
       // New limits also apply to what is already in the cart.
-      before.lines.forEach((l) => assertSafe(l.dish, limits));
+      own.forEach((l) => assertSafe(l.dish, limits));
     } else {
       await tx.delete(cartItems).where(eq(cartItems.userId, user.id));
     }
 
-    const quantity = input.quantity + (keep ? before.lines.find((l) => l.dish.id === dish.id)?.quantity ?? 0 : 0);
+    const quantity = input.quantity + (keep ? own.find((l) => l.dish.id === dish.id)?.quantity ?? 0 : 0);
     if (quantity > MAX_PER_DISH) throw new AppError("INVALID_INPUT", `The most of one dish is ${MAX_PER_DISH}.`);
     await tx.update(carts).set({ restaurantId: restaurant.id, ...extra }).where(eq(carts.userId, user.id));
     await tx.insert(cartItems).values({ userId: user.id, dishId: dish.id, quantity })
@@ -166,9 +189,12 @@ export async function updateCartItem(user: User, input: z.output<typeof updateCa
     const changed = input.quantity === 0
       ? await tx.delete(cartItems).where(line).returning()
       : await tx.update(cartItems).set({ quantity: input.quantity }).where(line).returning();
-    if (!changed.length) throw new AppError("NOT_FOUND", `${input.dish_id} is not in the cart.`);
     const after = await loadCart(tx, user.id);
-    if (!after.lines.length) await emptyCart(tx, user.id, false); // often the first half of a swap
+    if (!changed.length) {
+      const theirs = after.lines.find((l) => l.friend && l.dish.id === input.dish_id.trim().toUpperCase())?.friend;
+      throw new AppError("NOT_FOUND", theirs ? `${theirs.name} added that dish for themselves. Only they can change it, or the user can remove it in the app.` : `${input.dish_id} is not in the cart.`);
+    }
+    if (!after.lines.some((l) => !l.friend)) await emptyCart(tx, user.id, false); // often the first half of a swap
     return cartView(after);
   });
 }
@@ -182,6 +208,10 @@ export async function emptyCart(tx: Db, userId: string, forgetSearch = true) {
 }
 
 export async function clearCart(user: User) {
-  await (await getDb()).transaction((tx) => emptyCart(tx, user.id));
+  await (await getDb()).transaction(async (tx) => {
+    await lockCart(tx, user.id);
+    await emptyCart(tx, user.id);
+    await tx.update(groups).set({ endedAt: new Date() }).where(and(eq(groups.hostId, user.id), isNull(groups.orderId), isNull(groups.endedAt)));
+  });
   return viewCart(user);
 }

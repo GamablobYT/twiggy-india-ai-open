@@ -138,16 +138,17 @@ function Orders({ orders, busy, onOrder, onReorder }: Pick<Props, "orders" | "bu
       {cancel.note}
       <ul className="past-orders">
         {orders.map((o) => {
-          const dishes = o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ");
+          const list = (items: typeof o.items) => items.map((i) => `${i.quantity} × ${i.name}`).join(", ");
+          const own = list(o.items.filter((i) => !i.added_by)); // friends chose theirs by their own limits
           return (
             <li key={o.order_id}>
               <MiniDabba status={o.status} />
               <div>
                 <p className="line"><b>{o.restaurant.name}</b><b>{rupees(o.total)}</b></p>
-                <p>{dishes}</p>
+                <p>{list(o.items)}</p>
                 <p className="where">{SHORT[o.status]}, {when(o.timeline[0]!.at)}, {o.order_id}</p>
                 <p className="links">
-                  {isOver(o) && <button disabled={busy} onClick={() => onReorder(`Order ${dishes} from ${o.restaurant.name} again`)}>Order again</button>}
+                  {isOver(o) && own && <button disabled={busy} onClick={() => onReorder(`Order ${own} from ${o.restaurant.name} again`)}>Order again</button>}
                   {o.can_cancel && <button disabled={cancel.busy} onClick={() => cancel.run(async () => {
                     onOrder(await api<OrderOutput>("POST", `/api/orders/${o.order_id}/cancel`));
                     return `Cancelled your order from ${o.restaurant.name}.`;

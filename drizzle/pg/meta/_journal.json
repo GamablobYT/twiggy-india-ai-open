@@ -29,6 +29,20 @@
       "when": 1797975467213,
       "tag": "0003_search_time",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798040834822,
+      "tag": "0004_groups",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798046582846,
+      "tag": "0005_friend_done",
+      "breakpoints": true
     }
   ]
 }

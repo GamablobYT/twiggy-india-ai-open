@@ -26,6 +26,9 @@ export const checkName: Rule = (value) => {
   return /^\p{L}[\p{L}\p{M} .'’-]*$/u.test(name) ? "" : "Use letters only. Spaces, dots, hyphens and apostrophes are fine.";
 };
 
+/** Friends' names are shown to everyone in a group order and to the assistant, so they stay short. */
+export const checkFriendName: Rule = (value) => checkName(value) || (value.trim().length > 20 ? "Use 20 characters or fewer." : "");
+
 export const checkAddress: Rule = (value) => {
   const address = value.trim();
   if (!address) return "Enter an address for the rider.";

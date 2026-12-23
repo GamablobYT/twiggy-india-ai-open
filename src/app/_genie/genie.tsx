@@ -10,6 +10,7 @@ import { Arrow, Cooker, Lamp, MiniDabba } from "./art";
 import { HEADLINE, isOver, Journey, Preview, SHORT, Steps, Tracker } from "./cards";
 import { Dabba, Tier, useLidInSlot } from "./dabba";
 import { addEvent, type Part } from "./feed";
+import { Friends, type GroupReply } from "./friends";
 import { ProfileDialog } from "./profile";
 import { allergenName, DIET_NAMES, type Profile } from "./profile-fields";
 
@@ -23,6 +24,7 @@ export function Genie({ initial }: { initial: PageState }) {
   const [profile, setProfile] = useState(initial.profile);
   const [feed, setFeed] = useState(() => initial.events.reduce(addEvent, []));
   const [cart, setCart] = useState(initial.cart);
+  const [group, setGroup] = useState(initial.group);
   const [orders, setOrders] = useState(() => byId(initial.orders));
   const [shelf, setShelf] = useState(initial.shelf); // newest first
   const [picked, setPicked] = useState(CART);
@@ -60,6 +62,27 @@ export function Genie({ initial }: { initial: PageState }) {
     const timer = setTimeout(() => setShelf((s) => s.filter((id) => !finished.split(",").includes(id))), LINGER_MS);
     return () => clearTimeout(timer);
   }, [finished]);
+
+  // Friends add dishes from their own phones. Not during a reply, which brings its own cart.
+  const grouped = group !== null;
+  useEffect(() => {
+    if (!grouped || busy) return;
+    let live = true;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      const next = await api<GroupReply>("GET", "/api/group").catch(() => null);
+      if (next && live) showGroup(next);
+    }, 3000);
+    return () => { live = false; clearInterval(timer); };
+  }, [grouped, busy]);
+
+  function showGroup(next: GroupReply) {
+    setGroup(next.group);
+    setCart((now) => {
+      if (JSON.stringify(now.items) !== JSON.stringify(next.cart.items)) setPending(null); // the preview showed the old cart
+      return next.cart;
+    });
+  }
 
   // Follow the reply, unless the user has scrolled up to read something.
   useEffect(() => {
@@ -108,7 +131,7 @@ export function Genie({ initial }: { initial: PageState }) {
         rest = lines.pop()!;
         lines.filter(Boolean).forEach((line) => receive(JSON.parse(line)));
       }
-      setCart(await api<CartOutput>("GET", "/api/cart"));
+      showGroup(await api<GroupReply>("GET", "/api/group"));
     } catch (e) {
       receive({ type: "error", message: (e as Error).message || "The connection dropped. Check your dabba, then send that again." });
     } finally {
@@ -132,6 +155,7 @@ export function Genie({ initial }: { initial: PageState }) {
     setFeed([]);
     setPending(null);
     setCart(state.cart);
+    setGroup(state.group);
     setIdeas(state);
   }
 
@@ -223,7 +247,9 @@ export function Genie({ initial }: { initial: PageState }) {
             {shown && shown.status !== "CANCELLED" && <Journey status={shown.status} />}
           </>}
         >
-          {!shown && cart.items.map((item) => (
+          {!shown && cart.items.map((item) => item.added_by ? (
+            <Tier key={`${item.added_by} ${item.dish_id}`}><b>{item.name}</b><span className="price">{rupees(item.line_total)}</span><small>{item.quantity} for {item.added_by}</small></Tier>
+          ) : (
             <Tier key={item.dish_id}>
               <b>{item.name}</b>
               <span className="price">{rupees(item.line_total)}</span>
@@ -234,7 +260,7 @@ export function Genie({ initial }: { initial: PageState }) {
               </span>
             </Tier>
           ))}
-          {shown?.items.map((i) => <Tier key={`${shown.order_id} ${i.dish_id}`}><b>{i.quantity} × {i.name}</b></Tier>)}
+          {shown?.items.map((i) => <Tier key={`${shown.order_id} ${i.added_by ?? ""} ${i.dish_id}`}><b>{i.quantity} × {i.name}</b>{i.added_by && <small>{i.added_by}</small>}</Tier>)}
           {filled === 0 && <div className="tier hollow">Empty for now</div>}
         </Dabba>
         {!shown && cart.item_count > 0 && <>
@@ -243,6 +269,7 @@ export function Genie({ initial }: { initial: PageState }) {
           {panelError && <p className="problem" role="alert">{panelError}</p>}
           <button className="primary" disabled={busy} onClick={() => send(pending ? "Yes, place the order" : "Show me the order preview")}>{pending ? `Confirm ${rupees(cart.total)}` : "Review and order"}</button>
         </>}
+        {!shown && (cart.item_count > 0 || group) && <Friends group={group} busy={busy} onChange={showGroup} />}
         {shown && isOver(shown) && <button className="quiet away" onClick={() => setShelf((s) => s.filter((id) => id !== shown.order_id))}>Put it away</button>}
         {(waiting.length > 0 || (shown && cart.item_count > 0)) && (
           <section className="shelf" aria-label="Your other dabbas">

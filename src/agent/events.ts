@@ -20,7 +20,7 @@ export type TurnStats = {
 };
 
 export type PreviewCard = {
-  restaurant: string; items: { name: string; quantity: number; line_total: number }[];
+  restaurant: string; items: { name: string; quantity: number; line_total: number; added_by?: string }[];
   total: number; eta_minutes: number; delivery_address: string; warnings: string[];
   /** 2 when the user is being asked again about a large or over-budget order. */
   level: 1 | 2;
@@ -93,7 +93,7 @@ export function toolCards(id: string, name: string, outcome: ToolOutcome, lastPr
 
 function previewCard(p: PreviewOutput): PreviewCard {
   return {
-    restaurant: p.cart.restaurant?.name ?? "", items: p.cart.items.map(({ name, quantity, line_total }) => ({ name, quantity, line_total })),
+    restaurant: p.cart.restaurant?.name ?? "", items: p.cart.items.map(({ name, quantity, line_total, added_by }) => ({ name, quantity, line_total, added_by })),
     total: p.total, eta_minutes: p.eta_minutes, delivery_address: p.delivery_address, warnings: p.warnings, level: 1,
   };
 }

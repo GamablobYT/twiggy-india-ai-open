@@ -111,6 +111,38 @@ export const orders = pgTable("orders", {
   cancelledAt: at("cancelled_at"),
 }, (t) => [index("orders_user_placed").on(t.userId, t.placedAt)]);
 
+/** An order that friends add to from a shared link. The dishes stay with the host's cart until it is ordered. */
+export const groups = pgTable("groups", {
+  /** The secret part of the link. */
+  id: text("id").primaryKey(),
+  hostId: uuid("host_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  restaurantId: text("restaurant_id").notNull().references(() => restaurants.id),
+  createdAt: at("created_at").notNull().defaultNow(),
+  /** The host said that's everyone. */
+  lockedAt: at("locked_at"),
+  endedAt: at("ended_at"),
+  orderId: text("order_id").references(() => orders.id),
+}, (t) => [index("groups_host").on(t.hostId)]);
+
+/** A friend in a group order. They have no account, only a cookie. */
+export const groupMembers = pgTable("group_members", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  groupId: text("group_id").notNull().references(() => groups.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  name: text("name").notNull(),
+  diet: text("diet", { enum: ["veg", "jain", "eggetarian", "nonveg"] }).notNull(),
+  allergens: text("allergens").array().notNull(),
+  /** When they said they had finished choosing. */
+  doneAt: at("done_at"),
+  createdAt: at("created_at").notNull().defaultNow(),
+}, (t) => [index("group_members_group").on(t.groupId)]);
+
+export const groupItems = pgTable("group_items", {
+  memberId: uuid("member_id").notNull().references(() => groupMembers.id, { onDelete: "cascade" }),
+  dishId: text("dish_id").notNull().references(() => dishes.id),
+  quantity: integer("quantity").notNull(),
+}, (t) => [primaryKey({ columns: [t.memberId, t.dishId] })]);
+
 export const chats = pgTable("chats", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),

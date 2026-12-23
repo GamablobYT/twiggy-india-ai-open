@@ -23,7 +23,7 @@ export function Preview({ card, live, busy, onReply }: { card: PreviewCard; live
     <section className={`bill ${live ? "" : "stale"}`} aria-label="Order preview">
       <h3>{card.level === 2 ? "Please check once more" : card.restaurant}</h3>
       <ul>
-        {card.items.map((i) => <li key={i.name}><span>{i.quantity} × {i.name}</span><span>{rupees(i.line_total)}</span></li>)}
+        {card.items.map((i, n) => <li key={n}><span>{i.quantity} × {i.name}{i.added_by && <small>{i.added_by}</small>}</span><span>{rupees(i.line_total)}</span></li>)}
       </ul>
       <p className="total"><span>Total</span><span>{rupees(card.total)}</span></p>
       <p className="where">About {card.eta_minutes} min to {card.delivery_address}</p>

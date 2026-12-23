@@ -132,11 +132,12 @@ export const menuOutput = z.object({
   dishes: z.array(dishView.extend({ safe_for_user: z.boolean(), blocked_reason: z.string().nullable() })),
   user_limits: limitsView,
 });
+const addedBy = z.string().optional().describe("Only in a group order: the friend who chose this dish for themselves, checked against their own diet and allergies.");
 export const cartOutput = z.object({
   restaurant: z.object({ restaurant_id: z.string(), name: z.string(), is_open: z.boolean() }).nullable(),
   items: z.array(z.object({
     dish_id: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number(), line_total: z.number(),
-    ...dishFacts, spice_level: z.number(),
+    ...dishFacts, spice_level: z.number(), added_by: addedBy,
   })),
   item_count: z.number(), total: z.number(), eta_minutes: z.number().nullable(),
   over_budget: z.boolean(), warnings: z.array(z.string()), next_step: z.string(), user_limits: limitsView,
@@ -152,11 +153,19 @@ export const orderOutput = z.object({
   items: z.array(z.object({
     dish_id: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number(),
     // Kept as they were when the order was placed. Orders from before these were saved don't have them.
-    ...z.object(dishFacts).partial().shape,
+    ...z.object(dishFacts).partial().shape, added_by: addedBy,
   })),
   total: z.number(), delivery_address: z.string(), eta_minutes: z.number(), can_cancel: z.boolean(),
   timeline: z.array(z.object({ status: z.string(), at: z.string() })),
 });
+
+/** What a friend tells us when they open the link of a group order. */
+export const joinInput = z.object({
+  name: checked(rules.checkFriendName), diet: z.enum(["veg", "jain", "eggetarian", "nonveg"]),
+  allergens: z.array(z.string().max(100)).max(20),
+});
+export const friendDishInput = z.object({ dish_id: z.string().trim().max(20), quantity: z.number().int().min(0).max(10) });
+export const friendDoneInput = z.object({ done: z.boolean() });
 
 export type SearchInput = z.infer<typeof searchInput>;
 export type SearchOutput = z.infer<typeof searchOutput>;

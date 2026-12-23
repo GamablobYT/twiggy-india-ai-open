@@ -34,9 +34,6 @@ export const CityField = ({ value, onChange }: { value: string; onChange: (city:
 /** Budget, diet and allergens, with the city on the welcome page. */
 export function ProfileFields({ value, onChange, withCity }: { value: Taste; onChange: (t: Taste) => void; withCity?: boolean }) {
   const set = (part: Partial<Taste>) => onChange({ ...value, ...part });
-  const toggle = (a: string) => set({ allergens: value.allergens.includes(a) ? value.allergens.filter((x) => x !== a) : [...value.allergens, a] });
-  // "Milk" is dairy, which we can check. Sesame we can't.
-  const unchecked = checkOtherAllergies(value.other) ? [] : normalizeAllergens(splitList(value.other)).filter((a) => !isKnownAllergen(a));
   return (
     <>
       <div className="pair">
@@ -47,6 +44,19 @@ export function ProfileFields({ value, onChange, withCity }: { value: Taste; onC
           rule={checkBudget} early={(v) => Number(v) > BUDGET.max}
         />
       </div>
+      <DietFields value={value} onChange={onChange} />
+    </>
+  );
+}
+
+/** What someone eats, and what they must not. */
+export function DietFields({ value, onChange }: { value: Taste; onChange: (t: Taste) => void }) {
+  const set = (part: Partial<Taste>) => onChange({ ...value, ...part });
+  const toggle = (a: string) => set({ allergens: value.allergens.includes(a) ? value.allergens.filter((x) => x !== a) : [...value.allergens, a] });
+  // "Milk" is dairy, which we can check. Sesame we can't.
+  const unchecked = checkOtherAllergies(value.other) ? [] : normalizeAllergens(splitList(value.other)).filter((a) => !isKnownAllergen(a));
+  return (
+    <>
       <fieldset className="field">
         <legend>You eat</legend>
         <div className="choices">

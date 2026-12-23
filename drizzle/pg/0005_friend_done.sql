@@ -1,0 +1,1 @@
+ALTER TABLE "group_members" ADD COLUMN "done_at" timestamp with time zone;
