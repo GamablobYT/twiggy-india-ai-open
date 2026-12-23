@@ -190,6 +190,12 @@ export const isOver = (o: OrderOutput) => o.status === "DELIVERED" || o.status =
 const RECENT_MS = 5 * 60_000;
 /** On its way, or finished in the last few minutes. */
 export const isRecent = (o: OrderOutput) => !isOver(o) || Date.now() - Date.parse(o.timeline.at(-1)!.at) < RECENT_MS;
+/** What an assistant should know without asking: everything on its way, and how the latest one ended if that was today. */
+export async function orderNews(user: User) {
+  const [latest, ...older] = await listOrders(user);
+  const today = latest && (!isOver(latest) || Date.now() - Date.parse(latest.timeline.at(-1)!.at) < 12 * 3_600_000);
+  return [...(today ? [latest] : []), ...older.filter((o) => !isOver(o))];
+}
 export const recentOrders = async (user: User) => (await listOrders(user)).filter(isRecent);
 
 export async function cancelOrder(user: User, orderId: string) {

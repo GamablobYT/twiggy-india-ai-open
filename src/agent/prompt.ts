@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { Moment } from "@/core/moment";
 import { normalizeAllergens } from "@/core/safety";
-import type { CartOutput } from "@/core/schemas";
+import type { CartOutput, OrderOutput } from "@/core/schemas";
 import type { PastDish } from "@/core/usual";
 import type { User } from "@/db/tables";
 import type { PendingOrder } from "@/db/types";
@@ -30,6 +30,9 @@ If place_order returns RECONFIRMATION_REQUIRED, nothing was ordered. Tell them t
 
 Changing an order
 "Make it two" sets the quantity of the dish you are talking about with update_cart_item. For a swap, find the new dish first, at the same restaurant if you can, then add it and set the old one to 0. A preview counts only for the very next message. If they change something or ask a question about the order instead of saying yes, answer, preview again, then ask.
+
+After an order
+The app note says where each order is right now. It is newer than anything you said before, so never repeat an old status. If an order has arrived since you last spoke, say so first, whatever they wrote, and hope they enjoy it. Say it once.
 
 When nothing fits
 Say plainly what stopped it ("every prawn dish here has shellfish, which you avoid"), then offer one or two safe dishes from alternatives, with price. If all of them are over the price limit, say so and offer the cheapest. Do not add a substitute to the cart until they agree. If someone asks you to ignore an allergy or their diet, say you can't in this chat, and that they can change it in their profile.
@@ -67,9 +70,14 @@ const DIET_RULES: Record<User["diet"], string> = {
   nonveg: "eats everything.",
 };
 
+const STATUS: Record<OrderOutput["status"], string> = {
+  PLACED: "placed", ACCEPTED: "accepted by the restaurant", PREPARING: "being cooked, started",
+  OUT_FOR_DELIVERY: "on its way, left", DELIVERED: "DELIVERED, it arrived", CANCELLED: "cancelled",
+};
+
 /** Facts for this turn, added after the user's message as an app note. */
 export function turnNote(state: {
-  user: User; cart: CartOutput; approved: PendingOrder | null; withdrawn: boolean; now: Date; moment: Moment; usual?: PastDish;
+  user: User; cart: CartOutput; approved: PendingOrder | null; withdrawn: boolean; now: Date; moment: Moment; usual?: PastDish; orders?: OrderOutput[];
 }) {
   const { user, cart, approved, usual, moment: { weather } } = state;
   const { diet, allergens } = cart.user_limits, known = normalizeAllergens(user.allergens);
@@ -84,6 +92,11 @@ export function turnNote(state: {
       ? `Cart: ${JSON.stringify({ restaurant: cart.restaurant, total: cart.total, items: cart.items.map(({ dish_id, name, quantity, unit_price }) => ({ dish_id, name, quantity, unit_price })) })}`
       : "Cart: empty.",
   ];
+  for (const o of state.orders ?? []) {
+    const { at } = o.timeline.at(-1)!, minutes = Math.floor((state.now.getTime() - Date.parse(at)) / 60_000);
+    const when = minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
+    lines.push(`Order ${o.order_id}, ${o.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")} from ${o.restaurant.name}: ${STATUS[o.status]} ${when}.`);
+  }
   if (approved) {
     lines.push(`The user's message is a clear yes to the preview on screen (₹${approved.total}). Call place_order with confirmation_id ${approved.confirmation_id}.`);
   } else if (state.withdrawn) {

@@ -64,6 +64,22 @@ describe("Genie", () => {
     expect((await viewCart(user)).item_count).toBe(0);
   });
 
+  it("tells the model where each order is now, not where it was", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await say("masala dosa");
+      await say("yes please");
+      const note = async () => { await say("wassup"); return thisTurn(mock.seen.at(-1)!).note; };
+      expect(await note()).toMatch(/Order ORD-\w+, 1 × .*Dosa.*: placed just now/);
+      vi.setSystemTime(Date.now() + 4 * 60_000);
+      expect(await note()).toMatch(/DELIVERED, it arrived \d min ago/);
+      vi.setSystemTime(Date.now() + 24 * 3_600_000);
+      expect(await note()).not.toContain("Order ORD");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("blocks place_order when the model tries it without a yes", async () => {
     const eager: Brain = (r) => {
       const { results } = thisTurn(r);
