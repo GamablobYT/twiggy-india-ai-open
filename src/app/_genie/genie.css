@@ -296,7 +296,7 @@
 
   & .mic {
     position: relative; border-radius: 12px; color: var(--rani); transition: background 0.15s;
-    &:hover:not(:disabled) { background: rgb(18 51 43 / 0.09); }
+    &:hover:not(:disabled, .on) { background: rgb(18 51 43 / 0.09); }
     &.on { background: var(--marigold); color: var(--ink); &::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--marigold); z-index: -1; animation: ring 1.1s ease-out infinite; } }
   }
   & .composer:has(.mic) { isolation: isolate; }
