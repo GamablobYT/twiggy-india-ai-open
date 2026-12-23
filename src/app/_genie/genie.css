@@ -243,6 +243,7 @@
   }
 
   & .left { margin: 0 auto 6px; font-size: 15px; color: var(--ink-soft); }
+  & .moment { margin-top: 18px; font-size: 15px; color: var(--ink-soft); text-wrap: balance; & a { color: inherit; } }
 
   & .panel h2 { font-size: 27px; }
   & .panel .from { color: #b4c9bb; margin-top: -8px; }

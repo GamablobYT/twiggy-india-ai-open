@@ -3,6 +3,7 @@ import { dishes, restaurants, type Dish, type Restaurant, type User } from "@/db
 import { AppError } from "./errors";
 import { distanceKm, travelMinutes } from "./geo";
 import { describeViolation, dishFacts, findViolation, isKnownAllergen, limitsFor, normalizeAllergens, type Limits } from "./safety";
+import { cravingsFor, momentFor, type Moment } from "./moment";
 import type { DishView, MenuInput, SearchInput, SearchOutput } from "./schemas";
 import { isUsual, pastDishes, type PastDish } from "./usual";
 
@@ -450,15 +451,29 @@ export async function getMenu(user: User, input: MenuInput) {
   return { restaurant: restaurantView(entry.restaurant, user), dishes: menu, user_limits: limitsView(user, limits) };
 }
 
-/** Opening ideas for a new chat, taken from what this user can really order. */
-export async function ideasFor(user: User): Promise<string[]> {
-  const { results } = await searchRestaurants(user, { limit: 20 });
-  const byCuisine = new Map(results.map((r) => [r.cuisine, r]).reverse() as [string, (typeof results)[number]][]);
-  const [first, second, third] = [...byCuisine.values()].reverse();
-  return [
-    first && `${first.cuisine} for dinner`,
-    second && `${second.matching_dishes[0]!.name.replace(/ \(.*\)$/, "")} for two`,
-    third && `Something from ${third.name}`,
-    first && "Something spicy under ₹300",
-  ].filter((s): s is string => Boolean(s));
+export type Idea = { label: string; say: string };
+
+/** Opening ideas for a new chat: their usual, what suits the hour and the weather, and only what they can really order. */
+export async function ideasFor(user: User, moment: Moment): Promise<Idea[]> {
+  const ideas: Idea[] = [], idea = (say: string, label = say) => ideas.push({ label, say });
+  const canOrder = async (query: string, restaurant_name?: string) => (await searchRestaurants(user, { query, restaurant_name, limit: 1 })).results.length > 0;
+
+  const usual = (await pastDishes(user)).find(isUsual);
+  if (usual && (await canOrder("usual", usual.restaurant))) idea(`My usual from ${usual.restaurant}`, `Your usual from ${usual.restaurant}?`);
+
+  const cravings = cravingsFor(moment), taken = new Set(usual && [usual.name.replace(/ \(.*\)$/, "")]);
+  for (const list of [cravings.weather.length ? cravings.weather : cravings.time, cravings.time]) {
+    for (const { dish, why } of list) {
+      if (taken.has(dish) || !(await canOrder(dish))) continue;
+      taken.add(dish);
+      idea(`${dish} ${why}`);
+      break;
+    }
+  }
+  if (await canOrder("spicy under 300")) idea("Something spicy under ₹300");
+  // A quiet moment, or strict limits: fall back to the best places nearby.
+  for (const r of ideas.length < 4 ? (await searchRestaurants(user, { limit: 4 })).results : []) {
+    if (ideas.length < 4) idea(`Something from ${r.name}`);
+  }
+  return ideas;
 }

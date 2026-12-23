@@ -27,7 +27,7 @@ export function Genie({ initial }: { initial: PageState }) {
   const [shelf, setShelf] = useState(initial.shelf); // newest first
   const [picked, setPicked] = useState(CART);
   const [pending, setPending] = useState(() => pendingIn(initial.events));
-  const [ideas, setIdeas] = useState(initial.ideas);
+  const [{ ideas, moment }, setIdeas] = useState<Pick<PageState, "ideas" | "moment">>(initial);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
@@ -132,14 +132,14 @@ export function Genie({ initial }: { initial: PageState }) {
     setFeed([]);
     setPending(null);
     setCart(state.cart);
-    setIdeas(state.ideas);
+    setIdeas(state);
   }
 
   async function saved(next: Profile) {
     setProfile(next);
     setPending(null);
     const state = await api<PageState>("GET", "/api/genie");
-    setIdeas(state.ideas);
+    setIdeas(state);
     setCart(state.cart);
   }
 
@@ -179,7 +179,8 @@ export function Genie({ initial }: { initial: PageState }) {
                   ? "Tap your city above to add a diet, allergies or a budget."
                   : `Genie already knows your limits: ${limits.toLowerCase()}.`}
               </p>
-              <div className="ideas">{ideas.map((i) => <button key={i} onClick={() => send(i)}>{i}</button>)}</div>
+              <div className="ideas">{ideas.map((i) => <button key={i.say} onClick={() => send(i.say)}>{i.label}</button>)}</div>
+              <p className="moment">{moment.line}{moment.weather && <>. Weather by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a></>}</p>
             </div>
           )}
           {feed.map((turn, i) => turn.from === "user" ? <p className="said" key={i}>{turn.text}</p> : (

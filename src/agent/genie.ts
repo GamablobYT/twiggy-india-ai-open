@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { CONFIRMATION_MINUTES, secondYesWaitMs } from "@/core/orders";
+import { momentFor } from "@/core/moment";
 import { isUsual, pastDishes } from "@/core/usual";
 import type { CartOutput, PreviewOutput } from "@/core/schemas";
 import type { Chat, User } from "@/db/tables";
@@ -28,7 +29,7 @@ export async function* runTurn(user: User, chat: Chat, text: string): AsyncGener
   const tools = await connectTools(user.id);
   try {
     const history = await loadMessages(chat.id), system = systemPrompt(user);
-    const [{ outcome: cart }, past] = await Promise.all([tools.call("view_cart", {}), pastDishes(user)]);
+    const [{ outcome: cart }, moment, past] = await Promise.all([tools.call("view_cart", {}), momentFor(user), pastDishes(user)]);
     if (!cart.ok) throw new Error(cart.message);
 
     // The yes gate. `approved` is the only thing that lets place_order through.
@@ -44,7 +45,7 @@ export async function* runTurn(user: User, chat: Chat, text: string): AsyncGener
 
     let fresh: Message[] = [
       { role: "user", content: text },
-      { role: "system", content: turnNote({ user, cart: cart.data as CartOutput, approved, withdrawn: chat.pending !== null && !approved, now: new Date(), usual: past.find(isUsual) }) },
+      { role: "system", content: turnNote({ user, cart: cart.data as CartOutput, approved, withdrawn: chat.pending !== null && !approved, now: new Date(), moment, usual: past.find(isUsual) }) },
     ];
     let saved = history.length;
     const save = async () => {

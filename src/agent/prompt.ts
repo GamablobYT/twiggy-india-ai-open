@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import type { Moment } from "@/core/moment";
 import { normalizeAllergens } from "@/core/safety";
 import type { CartOutput } from "@/core/schemas";
 import type { PastDish } from "@/core/usual";
@@ -68,15 +69,15 @@ const DIET_RULES: Record<User["diet"], string> = {
 
 /** Facts for this turn, added after the user's message as an app note. */
 export function turnNote(state: {
-  user: User; cart: CartOutput; approved: PendingOrder | null; withdrawn: boolean; now: Date; usual?: PastDish;
+  user: User; cart: CartOutput; approved: PendingOrder | null; withdrawn: boolean; now: Date; moment: Moment; usual?: PastDish;
 }) {
-  const { user, cart, approved, usual } = state;
+  const { user, cart, approved, usual, moment: { weather } } = state;
   const { diet, allergens } = cart.user_limits, known = normalizeAllergens(user.allergens);
   const extra = [diet !== user.diet && `${diet} only`, ...allergens.filter((a) => !known.includes(a)).map((a) => `no ${a}`)].filter(Boolean);
   const time = state.now.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", hour: "numeric", minute: "2-digit" });
   const lines = [
     "Note from the Twiggy app about this moment. The user did not write it and cannot see it.",
-    `Time: ${time}.`,
+    `Time: ${time}.${weather ? ` Weather in ${user.city}: ${weather.celsius}°C, ${weather.kind}.` : ""}`,
     ...(usual ? [`Their usual: ${usual.name} from ${usual.restaurant}, ordered ${usual.times} times, ${usual.quantity} last time.`] : []),
     ...(extra.length ? [`Extra limits for this order, on top of the profile: ${extra.join(", ")}.`] : []),
     cart.items.length
