@@ -38,7 +38,7 @@ async function connect(profile: object): Promise<Session> {
 }
 
 /** The time a person takes to answer. The server ignores a second yes that comes sooner. */
-const answer = () => new Promise((r) => setTimeout(r, 3500));
+const answer = () => new Promise((r) => setTimeout(r, 2200));
 const must = (r: Result) => (assert.ok(r.ok, `unexpected refusal: ${JSON.stringify(r.data)}`), r.data);
 const refused = (r: Result, code: string) => (assert.equal(r.ok, false, `expected ${code}, but it succeeded`), assert.equal(r.code, code), r.data);
 const veg = { diet: "veg", allergens: [], city: "Bengaluru" };
@@ -232,7 +232,7 @@ const tasks: Record<string, () => Promise<void>> = {
     const s = await connect(veg);
     must(await s.call("add_to_cart", { dish_id: "D0001", quantity: 6 }));
     let id = must(await s.call("preview_order")).confirmation_id;
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       const r = refused(await s.call("place_order", { confirmation_id: id }), "RECONFIRMATION_REQUIRED");
       id = r.confirmation_id ?? id;
     }

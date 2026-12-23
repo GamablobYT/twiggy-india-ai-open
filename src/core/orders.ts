@@ -10,11 +10,12 @@ import { newConfirmationId, newOrderId, sha256 } from "./secrets";
 
 export const CONFIRMATION_MINUTES = 10;
 /**
- * A second yes that comes faster than this did not come from a person: the
+ * A second yes that comes faster than this did not come from the user: the
  * assistant answered its own question. An early try changes nothing, so a real
- * yes still works moments later.
+ * yes still works moments later. Measured with Haiku and Sonnet: a model that
+ * just carries on needs 0.9 to 1.8 s, and one that asks and gets an instant yes 2.0 to 3.4 s.
  */
-export const secondYesWaitMs = () => Number(process.env.SECOND_YES_WAIT_SECONDS ?? 3) * 1000;
+export const secondYesWaitMs = () => Number(process.env.SECOND_YES_WAIT_SECONDS ?? 1.9) * 1000;
 const hashId = (confirmationId: string) => sha256(confirmationId.trim().toUpperCase());
 
 /** Every rule an order must pass. Runs at preview and again when the order is placed. */
