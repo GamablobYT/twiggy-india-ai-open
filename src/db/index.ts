@@ -12,7 +12,11 @@ const store = globalThis as unknown as { twiggyDb?: Promise<Db> };
 async function openPostgres(url: string): Promise<Db> {
   const { Pool } = await import("pg");
   const { drizzle } = await import("drizzle-orm/node-postgres");
-  return drizzle(new Pool({ connectionString: url, max: 5 })) as unknown as Db;
+  const pool = new Pool({ connectionString: url, max: 5 });
+  // Neon closes idle connections when it goes to sleep. Without a listener that would end the
+  // whole process. The pool has already dropped the connection and opens a new one when needed.
+  pool.on("error", (e) => console.warn("An idle database connection was closed:", e.message));
+  return drizzle(pool) as unknown as Db;
 }
 
 /** The local file sets itself up, so `npm run dev` works on a fresh clone. */

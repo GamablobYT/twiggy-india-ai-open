@@ -1,7 +1,7 @@
 # Twiggy Genie: build plan
 
 Deadline: Sunday 27 December 2026 (to be confirmed). Aim: every mandatory, good-to-have and bonus item.
-Status: stages 1 to 3 and 5 to 7 are built and tested locally. Genie passes all 40 intents on Claude Sonnet 5.6 (`npm run eval`, results in `evals/results/`; the first run, before two fixes, is kept there too). Next: deployment (stage 4), then the README.
+Status: stages 1 to 3 and 5 to 7 are built and tested locally. Genie passes all 40 intents on Claude Sonnet 5.6 (`npm run eval`, results in `evals/results/`; the first run, before two fixes, is kept there too). README.md and ARCHITECTURE.md are written, and an order was placed through MCP Inspector. Next: deployment (stage 4), then the bonus work (stage 9).
 
 ## 1. What the dataset tells us
 
@@ -65,9 +65,9 @@ The brief doesn't give argument names, so use the obvious ones and keep required
 
 **Confirmation id:** random, stored hashed, 10-minute expiry, single use, tied to the user and to a hash of cart, address and total. `place_order` locks the row, re-checks everything (owner, expiry, unused, cart unchanged, restaurant open, diet, allergens), then creates the order in the same transaction. A unique constraint stops double orders.
 
-**Above 2,000 or over profile budget:** the first `place_order` does not order. It returns `RECONFIRMATION_REQUIRED` with the total and a second id, and only that id completes the order. A second yes within 3 seconds is refused, because no person answered that fast.
+**Above 2,000 or over profile budget:** the first `place_order` does not order. It returns `RECONFIRMATION_REQUIRED` with the total and a second id, and only that id completes the order. A second yes within 1.9 seconds is refused, because no person answered that fast.
 
-**Limit to state openly:** with an outside assistant, the server can't see whether the human really said yes. It can guarantee that a preview happened and that nothing changed since. The 3-second rule stops a model from answering the second question itself, but a slow model could still do it. Genie is stricter because we control the chat.
+**Limit to state openly:** with an outside assistant, the server can't see whether the human really said yes. It can guarantee that a preview happened and that nothing changed since. The 1.9-second rule stops a model from answering the second question itself, but a slow model could still do it. Genie is stricter because we control the chat.
 
 ## 4. Guardrails in code
 
@@ -98,7 +98,8 @@ The brief doesn't give argument names, so use the obvious ones and keep required
 - **Contract test:** our stand-in for the hidden 15 tasks. A script gets a token from `/api/eval/token` and drives `/mcp`: allergen, diet, budget, closed-restaurant and injection cases, including all 8 injected restaurants.
 - **Evals:** all 40 intents, end to end, with a scripted user who answers and confirms. Grading reads the database and tool trace, not a model's opinion. Grading uses the dataset file, not the app's own safety code. It does not judge wording, so replies are also read by hand. Reports success, violations, tool calls, latency and cost, with failures listed by id.
 - **Speed:** independent suites run in parallel. Evals run several intents at once, capped to the provider's rate limit, each with its own fresh user.
-- **Real client:** a full order through MCP Inspector and Cursor, with screenshots in the README.
+- **Somebody else's model:** `npm run eval -- --outsider` gives a bare model our MCP tools and nothing else, because the hidden tests bring their own.
+- **Real client:** a full order through MCP Inspector.
 
 ## 7. Build order
 

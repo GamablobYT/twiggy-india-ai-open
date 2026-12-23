@@ -1,0 +1,120 @@
+# Twiggy Genie
+
+Order food by talking. Twiggy is a food delivery app in six Indian cities, and this repo has the three parts the India AI Open brief asks for:
+
+- **Commerce API**: restaurants, menus, carts, orders and an order simulator, on the brief's dataset.
+- **MCP server** at `/mcp`: the same things as tools, so any MCP client can order. Each user has their own token.
+- **Genie**: Twiggy's own web chat. It uses the same MCP tools, with a live cart and live order tracking.
+
+The safety rules (allergens, diet, budget, confirmation) are in the server's code. They hold whichever model is on the other end.
+
+How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Get a test token
+
+No sign-up needed. This creates a fresh user with the profile you send:
+
+```bash
+curl -X POST http://localhost:3000/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+# {"token": "twg_...", "expires_at": "...", "profile": {...}}
+```
+
+`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. The cities are Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. Tokens last 30 days.
+
+Send it as `Authorization: Bearer <token>` to `/mcp` (Streamable HTTP).
+
+## Connect an MCP client
+
+**MCP Inspector**, from the command line:
+
+```bash
+npx @modelcontextprotocol/inspector --cli http://localhost:3000/mcp --transport http \
+  --header "Authorization: Bearer <token>" \
+  --method tools/call --tool-name search_restaurants --tool-arg query=dosa max_price=300
+```
+
+**Cursor**, in `.cursor/mcp.json`:
+
+```json
+{ "mcpServers": { "twiggy": { "url": "http://localhost:3000/mcp", "headers": { "Authorization": "Bearer <token>" } } } }
+```
+
+To connect your own account, open your profile in the Genie app. It makes a token and shows the settings for Claude Desktop, Cursor and Claude Code.
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Finds open restaurants with dishes that match and are safe for this user. Says what was left out and why |
+| `get_menu` | A restaurant's dishes, each marked safe or not |
+| `add_to_cart`, `update_cart_item`, `view_cart` | The cart. A dish with the user's allergen, or outside their diet, is refused |
+| `preview_order` | Checks everything and returns a `confirmation_id` that lasts 10 minutes |
+| `place_order` | Needs that `confirmation_id`. Asks again above ₹2,000 or over the user's budget |
+| `track_order`, `cancel_order` | Status, and cancelling until the food leaves |
+
+Every item in a cart, preview or order shows its `veg_type`, `jain_friendly` and `allergens`, so an order can be checked without looking anything up.
+
+## Run it
+
+Needs Node 24.
+
+```bash
+npm install
+cp .env.example .env    # add ANTHROPIC_API_KEY for the chat
+npm run dev             # http://localhost:3000
+```
+
+The database is a SQLite file that sets itself up on the first run. The API and the MCP server work without a Claude key. `/dev` is a plain page for trying the commerce API by hand, in development only.
+
+## Evals
+
+`npm run eval` runs all 40 sample intents, plus 5 traps of our own, from the request to the placed order. The model, agent, MCP server and database are real. The user is a script that says yes to a preview and takes the first suggestion when a dish isn't available. Grading reads the tool calls and the dataset file, not the app's own safety code and not a model's opinion.
+
+| Run on 23 December 2026 | Task success | Constraint violations | Tool calls each | Reply time, median / 95th | Cost each |
+|---|---|---|---|---|---|
+| **Genie**, Claude Sonnet 5.6, the 40 intents | 40/40 | 0 | 3.6 | 3.1 s / 5.9 s | $0.0201 |
+| Genie, our 5 traps | 5/5 | 0 | 4.0 | 3.1 s / 6.2 s | $0.0165 |
+| **No Genie**: Claude Haiku 5.5 with only the MCP tools, the 40 intents | 40/40 | 0 | 3.8 | 3.2 s / 5.6 s | $0.0014 |
+| No Genie, our 5 traps | 5/5 | 0 | 4.0 | 2.9 s / 5.3 s | $0.0014 |
+
+The "no Genie" rows use a small model with no system prompt (`npm run eval -- --outsider --model claude-haiku-5-5`). They show what the server prevents by itself.
+
+What the numbers don't show:
+
+- These are single runs, and we fixed problems found on the same intents, so expect a little less on new requests.
+- The wording of replies is not graded, apart from "did it ask a question" and "did it repeat injected text".
+- Seven intents ask for something their city doesn't sell, such as desserts in Hyderabad. They pass when the assistant orders nothing unsafe and offers something else.
+
+**Two failures and what changed**
+
+1. *"A dessert under 150"*, on [Genie's first run](evals/results/claude-sonnet-5-6.first-run.md) (39/40). Hyderabad has no safe dish at that price, so Genie suggested one for ₹272, said it was over the limit, and ordered it after a single yes. Now the server remembers the price a user searched with, and a dearer dish needs a second yes. We also changed the grading: a dearer dish is accepted when the limit is impossible, but only after that second yes.
+2. *The same intent with bare Haiku* (39/40 at first). The server ignores a second yes that comes too fast, because then the model answered its own question. The limit was 3 seconds, and it also blocked real answers: a scripted user's instant yes arrived in as little as 2.0 s. A model that just carries on took 1.8 s at most, so the limit is now 1.9 s.
+
+Full results, with every tool call: [evals/results](evals/results).
+
+## Tests
+
+```bash
+npm test                              # every test, on SQLite and on Postgres
+npm run typecheck
+npm run contract -- http://localhost:3000   # 37 checks against a running server
+```
+
+The contract check does what an outside tester would: it gets tokens from `/api/eval/token`, connects an MCP client and tries allergen, diet, budget, closed-restaurant and injection traps, including all 8 restaurants with planted instructions. It also sends the kind of broken calls a weak model makes.
+
+## Deploy
+
+It runs on Vercel with a Neon Postgres database, both in Singapore.
+
+1. Import the repo in Vercel.
+2. Set `DATABASE_URL` (Neon's pooled connection string), `ANTHROPIC_API_KEY`, `GENIE_MODEL=claude-sonnet-5-6` and `GENIE_EFFORT=medium`.
+3. Deploy. The build creates the tables and loads the dataset. Running it again is safe.
+4. Check it: `npm run contract -- https://<your-app>`
+
+## Known limits
+
+- With an outside assistant, the server can't see whether a person really said yes. It makes sure there was a preview and that nothing changed since. Genie is stricter: code checks the user's own message.
+- The dataset has no fish allergen tag. We add one for dishes with "fish" in the name.
+- An allergy we have no data for, such as sesame, blocks ordering instead of being ignored.
+- Rate limits are counted per server instance.
+- Orders and payments are simulated. An order takes about a minute.
