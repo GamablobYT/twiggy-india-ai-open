@@ -6,13 +6,14 @@ import type { PageState } from "@/agent/state";
 import { MAX_MESSAGE, MAX_QUANTITY } from "@/core/rules";
 import type { CartOutput, OrderOutput } from "@/core/schemas";
 import { api, rupees } from "./api";
-import { Arrow, Cooker, Lamp, MiniDabba } from "./art";
+import { Arrow, Cooker, Lamp, Mic, MiniDabba } from "./art";
 import { HEADLINE, isOver, Journey, Preview, SHORT, Steps, Tracker } from "./cards";
 import { Dabba, Tier, useLidInSlot } from "./dabba";
 import { addEvent, type Part } from "./feed";
 import { Friends, type GroupReply } from "./friends";
 import { ProfileDialog } from "./profile";
 import { allergenName, DIET_NAMES, type Profile } from "./profile-fields";
+import { billAloud, LANGUAGES, useVoice, type Language } from "./voice";
 
 const pendingIn = (events: GenieEvent[]) => events.findLast((e) => e.type === "pending")?.id ?? null;
 const CART = "cart";
@@ -40,6 +41,7 @@ export function Genie({ initial }: { initial: PageState }) {
   const input = useRef<HTMLTextAreaElement>(null);
   const page = useRef<HTMLDivElement>(null), slot = useRef<HTMLButtonElement>(null), panel = useRef<HTMLElement>(null);
   useLidInSlot(page, slot, panel, box);
+  const voice = useVoice({ modes: initial.voice, onHearing: setDraft, onSaid: (text) => send(text, true) });
 
   const kept = shelf.map((id) => orders[id]!);
   const active = kept.filter((o) => !isOver(o));
@@ -111,14 +113,29 @@ export function Genie({ initial }: { initial: PageState }) {
     panel.current!.querySelector(".inside")!.scrollTo({ top: 0 }); // the lid has to be at the top to fit its place
   }
 
-  async function send(text: string) {
-    const message = text.trim();
+  /** A spoken message gets a spoken reply. */
+  function readOut(e: GenieEvent) {
+    if (e.type === "text") return voice.say(e.text);
+    voice.flush();
+    if (e.type === "preview") voice.say(`${billAloud(e.preview)}\n`);
+    if (e.type === "error") voice.say(`${e.message}\n`);
+  }
+
+  async function send(text: string, spoken = false) {
+    const message = text.trim().slice(0, MAX_MESSAGE);
     if (!message || busy) return;
+    if (!spoken) voice.quiet();
     setBusy(true);
     atBottom.current = true;
     setDraft("");
     closePanel();
     receive({ type: "user", text: message });
+    let said = "";
+    const take = (e: GenieEvent) => {
+      receive(e);
+      if (e.type === "text") said += e.text;
+      if (spoken) readOut(e);
+    };
     try {
       const res = await fetch("/api/genie", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: message }) });
       if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error?.message);
@@ -129,13 +146,14 @@ export function Genie({ initial }: { initial: PageState }) {
         if (done) break;
         const lines = (rest + value).split("\n");
         rest = lines.pop()!;
-        lines.filter(Boolean).forEach((line) => receive(JSON.parse(line)));
+        lines.filter(Boolean).forEach((line) => take(JSON.parse(line)));
       }
       showGroup(await api<GroupReply>("GET", "/api/group"));
     } catch (e) {
-      receive({ type: "error", message: (e as Error).message || "The connection dropped. Check your dabba, then send that again." });
+      take({ type: "error", message: (e as Error).message || "The connection dropped. Check your dabba, then send that again." });
     } finally {
       setBusy(false);
+      if (spoken) return voice.finish(/[?？]\s*$/.test(said));
       input.current?.focus({ preventScroll: true });
     }
   }
@@ -151,6 +169,7 @@ export function Genie({ initial }: { initial: PageState }) {
   }
 
   async function startOver() {
+    voice.quiet();
     const state = await api<PageState>("DELETE", "/api/genie");
     setFeed([]);
     setPending(null);
@@ -218,6 +237,18 @@ export function Genie({ initial }: { initial: PageState }) {
         </div>
 
         {draft.length > MAX_MESSAGE - 100 && <p className="left" role="status">{draft.length < MAX_MESSAGE ? `${MAX_MESSAGE - draft.length} characters left` : "That's the longest message Genie can read."}</p>}
+        {voice.problem && <p className="left problem" role="alert">{voice.problem}</p>}
+        {voice.mode !== "off" && (
+          <div className="talk" role="status">
+            {voice.mode === "speaking" ? <><span>Genie is talking</span><button className="stop" onClick={voice.quiet}>Stop</button></> : <>
+              <span>{{ asking: "Waiting for the microphone", listening: "Listening", writing: "Writing it down" }[voice.mode]}</span>
+              {voice.mode === "listening" && (Object.keys(LANGUAGES) as Language[]).map((l) => (
+                <button key={l} lang={l} aria-pressed={l === voice.language} onClick={() => voice.switchTo(l)}>{LANGUAGES[l]}</button>
+              ))}
+              <button className="stop" onClick={() => { voice.quiet(); setDraft(""); }}>Cancel</button>
+            </>}
+          </div>
+        )}
         {/* On phones the lid of the dabba is drawn over this button. */}
         <button
           className="lid-slot" ref={slot} aria-expanded={panelOpen} onClick={() => { input.current?.blur(); setPanelOpen(true); }}
@@ -226,10 +257,15 @@ export function Genie({ initial }: { initial: PageState }) {
         <form className="composer" onSubmit={(e: FormEvent) => { e.preventDefault(); send(draft); }}>
           <textarea
             ref={input} rows={1} value={draft} maxLength={MAX_MESSAGE} aria-label="Message Genie"
-            placeholder={feed.length ? "Reply to Genie" : "Something spicy under ₹300, no peanuts"}
-            onChange={(e) => setDraft(e.target.value)}
+            placeholder={feed.length ? "Reply to Genie" : "Spicy, under ₹300"}
+            onChange={(e) => { if (voice.mode !== "off") voice.quiet(); setDraft(e.target.value); }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(draft); } }}
           />
+          <button
+            type="button" className={`round mic ${voice.mode === "listening" ? "on" : ""}`} disabled={busy || voice.mode === "asking" || voice.mode === "writing"}
+            aria-label={voice.mode === "listening" ? "Done talking, send it" : "Talk to Genie"}
+            onClick={() => { if (voice.mode === "listening") voice.send(); else { setDraft(""); void voice.listen(); } }}
+          ><Mic /></button>
           <button className="primary round" disabled={busy || !draft.trim()} aria-label="Send"><Arrow /></button>
         </form>
       </main>

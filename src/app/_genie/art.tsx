@@ -24,6 +24,10 @@ export function Arrow() {
   return <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 20V5M5 12l7-7 7 7" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
+export function Mic() {
+  return <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" /><rect x="8.5" y="2.5" width="7" height="12" rx="3.5" fill="currentColor" /></svg>;
+}
+
 /** A small tiffin, for lists and the bar on phones. It moves with the order's status. */
 export function MiniDabba({ status }: { status?: string }) {
   return (
