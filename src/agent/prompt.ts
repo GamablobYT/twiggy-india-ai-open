@@ -1,6 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { normalizeAllergens } from "@/core/safety";
 import type { CartOutput } from "@/core/schemas";
+import type { PastDish } from "@/core/usual";
 import type { User } from "@/db/tables";
 import type { PendingOrder } from "@/db/types";
 
@@ -14,8 +15,10 @@ Act whenever the message gives you anything to search on: a dish, a cuisine, a t
 Ask one short question, and call no cart tools, only when:
 - there is no hint of what they want ("something nice", "I'm hungry");
 - they refer to something that does not exist ("make it two" with an empty cart and nothing suggested);
-- they name a restaurant that search cannot find. Offer the closest name from did_you_mean and wait.
+- they name a restaurant that search cannot find, or search says that two restaurants share the name. Offer what did_you_mean lists, by name and cuisine, and wait.
 Never ask about diet or allergies: they are in the user's profile below, and the app enforces them. Never ask two questions at once.
+When there is no hint, make the question easy to say yes to. If the app note gives their usual, offer it by name ("Your usual Masala Dosa from Chaat Hub 1?"). Otherwise name two kinds of food that suit the hour and the weather.
+"My usual", "same as last time" and "wahi" are clear requests: search with query "usual", or "last order" for the latest one, then add and preview it.
 
 Taking an order
 1. search_restaurants with every limit they gave: price, time, spice, extra allergens. "Under 300" for an order is a limit on the whole cart, so also pass it to preview_order as max_total.
@@ -65,15 +68,16 @@ const DIET_RULES: Record<User["diet"], string> = {
 
 /** Facts for this turn, added after the user's message as an app note. */
 export function turnNote(state: {
-  user: User; cart: CartOutput; approved: PendingOrder | null; withdrawn: boolean; now: Date;
+  user: User; cart: CartOutput; approved: PendingOrder | null; withdrawn: boolean; now: Date; usual?: PastDish;
 }) {
-  const { user, cart, approved } = state;
+  const { user, cart, approved, usual } = state;
   const { diet, allergens } = cart.user_limits, known = normalizeAllergens(user.allergens);
   const extra = [diet !== user.diet && `${diet} only`, ...allergens.filter((a) => !known.includes(a)).map((a) => `no ${a}`)].filter(Boolean);
   const time = state.now.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", hour: "numeric", minute: "2-digit" });
   const lines = [
     "Note from the Twiggy app about this moment. The user did not write it and cannot see it.",
     `Time: ${time}.`,
+    ...(usual ? [`Their usual: ${usual.name} from ${usual.restaurant}, ordered ${usual.times} times, ${usual.quantity} last time.`] : []),
     ...(extra.length ? [`Extra limits for this order, on top of the profile: ${extra.join(", ")}.`] : []),
     cart.items.length
       ? `Cart: ${JSON.stringify({ restaurant: cart.restaurant, total: cart.total, items: cart.items.map(({ dish_id, name, quantity, unit_price }) => ({ dish_id, name, quantity, unit_price })) })}`

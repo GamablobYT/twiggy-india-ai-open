@@ -141,3 +141,77 @@ test("the menu shows all dishes and marks unsafe ones", async () => {
   }
   await expectRefusal(getMenu(user, { restaurant_id: "R999" }), "NOT_FOUND");
 });
+
+describe("a restaurant name without its number", () => {
+  const who = { diet: "nonveg" as const, city: "Bengaluru" as const };
+  const ids = (out: { results: { restaurant_id: string }[] }) => out.results.map((r) => r.restaurant_id);
+
+  test.each([
+    { restaurant_name: "Chaat Hub" }, { restaurant_name: "the chaathub restaurant" }, { query: "Chaat Hub" }, { query: "get me something from Chaat Hub" },
+    { query: "dosa", restaurant_name: "chaat hub" }, { query: "dosa from Chaat Hub", restaurant_name: "Chaat Hub 1" }, { query: "Chaat Hub se dosa mangwa do" },
+  ])("finds it: %j", async (input) => {
+    const out = await search(who, input);
+    expect(ids(out)).toEqual(["R001"]);
+    expect(out.did_you_mean).toEqual([]);
+  });
+
+  test("limits next to the name are still limits", async () => {
+    const out = await search(who, { query: "Chaat Hub 300 ke andar" });
+    expect(ids(out)).toEqual(["R001"]);
+    expect(out.applied_filters.max_price).toBe(300);
+    expect((await search(who, { query: "dosa from chaat hub under ₹1,000" })).applied_filters.max_price).toBe(1000);
+  });
+
+  test("a number from another branch means the one in this city", async () => {
+    for (const input of [{ restaurant_name: "Chaat Hub 5" }, { query: "dosa from Chaat Hub 5" }]) {
+      const out = await search(who, input);
+      expect(ids(out)).toEqual(["R001"]);
+      expect(out.did_you_mean).toEqual([]);
+      expect(out.message).toMatch(/one here is Chaat Hub 1\. Use it without asking.*There is no "chaat hub 5" in Bengaluru\. Tell the user/i);
+    }
+    expect((await search(who, { restaurant_name: "Chaat Hub 1" })).message).not.toContain("without asking");
+    // The right number still tells two in one city apart.
+    expect(ids(await search(who, { restaurant_name: "Dosa Junction 97" }))).toEqual(["R097"]);
+  });
+
+  // Pune has Tadka Junction 5 (R005, street food) and Tadka Junction 29 (R029, South Indian).
+  test("two with the same name: asks which, unless the dish or the number settles it", async () => {
+    const user = await makeUser({ diet: "nonveg", city: "Pune" });
+    const find = (input: SearchInput) => searchRestaurants(user, input);
+    for (const input of [{ restaurant_name: "Tadka Junction" }, { query: "something spicy from Tadka Junction" }, { restaurant_name: "Tadka Junction 12" }, { query: "chicken", restaurant_name: "Tadka Junction 12" }]) {
+      const out = await find(input);
+      expect(out.results).toEqual([]);
+      expect(out.did_you_mean.map((r) => r.restaurant_id).sort()).toEqual(["R005", "R029"]);
+      expect(out.message).toMatch(/Ask the user which one.*Do not choose for them/);
+    }
+    for (const input of [{ query: "pav bhaji from Tadka Junction" }, { query: "pav bhaji", restaurant_name: "Tadka Junction 12" }, { restaurant_name: "Tadka Junction", cuisine: "street food" }]) {
+      const out = await find(input);
+      expect(ids(out)).toEqual(["R005"]);
+      expect(out.message).toContain("only Tadka Junction 5 can serve this");
+    }
+    expect(ids(await find({ query: "dosa from Tadka Junction" }))).toEqual(["R029"]);
+    for (const query of [undefined, "pav bhaji", "chicken"]) {
+      expect((await find({ query, restaurant_name: "Tadka Junction 12" })).message).toContain('There is no "Tadka Junction 12" in Pune');
+      expect((await find({ query, restaurant_name: "Tadka Junction 5" })).message).not.toContain("There is no");
+    }
+    // Naming one of them exactly is a choice, even when the dish is only at the other.
+    expect(ids(await find({ restaurant_name: "Tadka Junction 29" }))).toEqual(["R029"]);
+    const wrongDish = await find({ query: "pav bhaji from Tadka Junction 29" });
+    expect(wrongDish.results).toEqual([]);
+    expect(wrongDish.alternatives[0]).toMatchObject({ restaurant_id: "R005", name: expect.stringContaining("Pav Bhaji") });
+    expect(wrongDish.message).toMatch(/^Nothing at Tadka Junction 29 matches.*Tadka Junction 5, another restaurant.*Add nothing until they agree/);
+    // Both have chicken, and no number was given: the better match comes first, by name.
+    const either = await find({ query: "chicken from Tadka Junction" });
+    expect(ids(either).sort()).toEqual(["R005", "R029"]);
+    expect(either.message).toContain(`${either.results[0]!.name} is the better match. Use it without asking, and tell the user which one you chose`);
+    // When the other one is closed there is nothing to choose.
+    expect(ids(await find({ restaurant_name: "Desi Darbar" }))).toEqual(["R011"]);
+  });
+
+  test("a menu needs one restaurant", async () => {
+    const user = await makeUser({ diet: "nonveg", city: "Pune" });
+    const refused = await expectRefusal(getMenu(user, { restaurant_id: "Tadka Junction" }), "INVALID_INPUT");
+    for (const id of ["R005", "R029"]) expect(refused.message).toContain(id);
+    expect((await getMenu(await makeUser(who), { restaurant_id: "chaat hub" })).restaurant.restaurant_id).toBe("R001");
+  });
+});

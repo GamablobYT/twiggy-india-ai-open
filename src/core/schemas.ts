@@ -56,7 +56,7 @@ const dishFilters = {
 
 export const searchInput = z.object({
   query: z.string().max(200).optional().describe("Dish or cuisine words, such as 'chicken biryani' or 'dessert'."),
-  restaurant_name: z.string().max(100).optional().describe("Use when the user names a restaurant."),
+  restaurant_name: z.string().max(100).optional().describe("Use when the user names a restaurant. The number at the end of a name can be left out."),
   cuisine: z.string().max(40).optional()
     .describe("South Indian, North Indian, Chinese, Street Food, Healthy, Seafood, Biryani or Desserts."),
   ...dishFilters,
@@ -124,7 +124,7 @@ export const searchOutput = z.object({
     restaurant_id: z.string(), restaurant_name: z.string(), cuisine: z.string(),
   })).describe("Safe dishes to suggest when nothing matched."),
   did_you_mean: z.array(z.object({ restaurant_id: z.string(), name: z.string(), cuisine: z.string() }))
-    .describe("Close restaurant names. Ask the user before using one."),
+    .describe("Restaurants the user may have meant. Ask before using one."),
   user_limits: limitsView,
 });
 export const menuOutput = z.object({

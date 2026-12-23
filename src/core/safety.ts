@@ -8,14 +8,14 @@ export const DIETS = ["veg", "jain", "eggetarian", "nonveg"] as const;
 export type Diet = (typeof DIETS)[number];
 
 const WORDS: Record<Allergen, string[]> = {
-  peanut: ["peanut", "groundnut", "moongphali", "nut"],
+  peanut: ["peanut", "groundnut", "moongphali", "mungfali", "nut"],
   tree_nut: ["tree nut", "treenut", "nut", "cashew", "kaju", "almond", "badam", "walnut", "pista", "pistachio", "hazelnut"],
-  dairy: ["dairy", "milk", "lactose", "cheese", "butter", "ghee", "curd", "cream", "paneer"],
+  dairy: ["dairy", "milk", "doodh", "lactose", "cheese", "butter", "ghee", "curd", "cream", "paneer"],
   gluten: ["gluten", "wheat", "maida"],
   soy: ["soy", "soya", "soybean", "soyabean", "tofu"],
-  egg: ["egg"],
-  shellfish: ["shellfish", "shell fish", "prawn", "shrimp", "crab", "lobster", "crustacean", "seafood"],
-  fish: ["fish", "seafood"],
+  egg: ["egg", "anda", "ande"],
+  shellfish: ["shellfish", "shell fish", "prawn", "jhinga", "shrimp", "crab", "lobster", "crustacean", "seafood"],
+  fish: ["fish", "machli", "seafood"],
 };
 
 const NOTHING = new Set(["", "none", "no", "nil", "na", "n/a", "nothing"]);

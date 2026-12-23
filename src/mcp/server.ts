@@ -71,7 +71,7 @@ export function createMcpServer(user: User) {
   tool("search_restaurants", {
     title: "Search restaurants",
     description: "Find open restaurants in the user's city with dishes that match and are safe for their diet and allergens. " +
-      "When nothing matches, it says why and suggests safe alternatives. If the user gave no hint of what they want, ask them one question instead of searching.",
+      "When nothing matches, it says why and suggests safe alternatives. It also knows their past orders: search \"usual\" for what they order most, or \"last order\". If the user gave no hint of what they want, ask them one question instead of searching.",
     input: s.searchInput, output: s.searchOutput, annotations: READ,
     run: async (u, i) => {
       const found = await searchRestaurants(u, i);
