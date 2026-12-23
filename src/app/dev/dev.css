@@ -30,6 +30,8 @@
   & .actions button { padding: 2px 6px; }
   & .blocked td { background: #fdf1f0; }
   & .why { display: block; color: #a3231a; }
+  & .good { color: #17713a; margin: 6px 0; }
+  & p.why { margin: 6px 0; }
   & .note { color: #555; margin: 6px 0; overflow-wrap: anywhere; }
   & .token { user-select: all; }
   & .line { display: grid; grid-template-columns: 1fr auto 70px; gap: 8px; padding: 4px 0; }

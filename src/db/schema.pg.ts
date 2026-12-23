@@ -160,3 +160,9 @@ export const chatMessages = pgTable("chat_messages", {
   content: json("content").$type<ChatContent>().notNull(),
   createdAt: at("created_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.chatId, t.seq] })]);
+
+/** What the owner chose in the dev panel, over the values in .env. */
+export const settings = pgTable("settings", {
+  name: text("name").primaryKey(),
+  value: text("value").notNull(),
+});

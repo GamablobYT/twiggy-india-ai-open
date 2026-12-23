@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { CartOutput, DishView, OrderOutput, SearchOutput } from "@/core/schemas";
 
 type Restaurant = { id: string; name: string; city: string; cuisine: string; isOpen: boolean; description: string };
@@ -16,7 +16,7 @@ function fields(form: HTMLFormElement) {
   return Object.fromEntries([...new FormData(form)].filter(([, v]) => v !== "")) as Record<string, string>;
 }
 
-export function DevConsole({ cities, restaurants }: { cities: readonly string[]; restaurants: Restaurant[] }) {
+export function DevConsole({ cities, restaurants, settings }: { cities: readonly string[]; restaurants: Restaurant[]; settings: ReactNode }) {
   const [user, setUser] = useState<User>();
   const [search, setSearch] = useState<SearchOutput>();
   const [menu, setMenu] = useState<Menu>();
@@ -121,6 +121,7 @@ export function DevConsole({ cities, restaurants }: { cities: readonly string[];
       </header>
 
       <main>
+        {settings}
         <section>
           <h2>1. Test user</h2>
           <form onSubmit={createUser}>

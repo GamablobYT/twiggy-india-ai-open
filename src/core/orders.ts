@@ -7,6 +7,7 @@ import { travelMinutes } from "./geo";
 import { assertSafe, dishFacts } from "./safety";
 import type { OrderOutput } from "./schemas";
 import { newConfirmationId, newOrderId, sha256 } from "./secrets";
+import { getSettings } from "./settings";
 
 export const CONFIRMATION_MINUTES = 10;
 /**
@@ -73,8 +74,7 @@ export async function previewOrder(user: User, input: { max_total?: number }) {
  * The whole order in about a minute, so every status is seen. Slow kitchens and
  * long rides still take longer. SIM_SLOWDOWN=60 would be close to real time.
  */
-function simulate(placedAt: Date, prepMinutes: number, travel: number) {
-  const slowdown = Number(process.env.SIM_SLOWDOWN ?? 1);
+function simulate(placedAt: Date, prepMinutes: number, travel: number, slowdown: number) {
   const after = (seconds: number) => new Date(placedAt.getTime() + seconds * slowdown * 1000);
   const between = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
   const out = 14 + between(prepMinutes, 15, 25);
@@ -117,6 +117,7 @@ export async function canConfirm(user: User, confirmationId: string): Promise<bo
 }
 
 export async function placeOrder(user: User, confirmationId: string): Promise<OrderOutput> {
+  const { order_slowdown } = await getSettings();
   const result = await (await getDb()).transaction(async (tx) => {
     await lockCart(tx, user.id);
     const { c, cart } = await checkConfirmation(tx, user, confirmationId);
@@ -137,7 +138,7 @@ export async function placeOrder(user: User, confirmationId: string): Promise<Or
     const [order] = await tx.insert(orders).values({
       id: newOrderId(), userId: user.id, restaurantId: cart.restaurant!.id, confirmationId: c.id,
       items: cart.lines.map((l) => ({ dish_id: l.dish.id, name: l.dish.name, quantity: l.quantity, unit_price: l.dish.price, ...dishFacts(l.dish), ...(l.friend && { added_by: l.friend.name }) })),
-      total: c.total, address: cart.user.address, etaMinutes: prep + travel, ...simulate(new Date(), prep, travel),
+      total: c.total, address: cart.user.address, etaMinutes: prep + travel, ...simulate(new Date(), prep, travel, Number(order_slowdown)),
     }).returning();
     await emptyCart(tx, user.id);
     if (cart.group) await tx.update(groups).set({ orderId: order!.id }).where(eq(groups.id, cart.group.id));

@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { CONFIRMATION_MINUTES, orderNews, secondYesWaitMs } from "@/core/orders";
 import { momentFor } from "@/core/moment";
+import { getSettings } from "@/core/settings";
 import { isUsual, pastDishes } from "@/core/usual";
 import type { CartOutput, PreviewOutput } from "@/core/schemas";
 import type { Chat, User } from "@/db/tables";
@@ -11,8 +12,6 @@ import { toolCards, toolDetail, toolLabel, type GenieEvent, type PreviewCard, ty
 import { systemPrompt, turnNote } from "./prompt";
 import { connectTools, readOutcome } from "./tools";
 
-const MODEL = process.env.GENIE_MODEL || "claude-opus-5-6";
-const EFFORT = (process.env.GENIE_EFFORT || "medium") as "low" | "medium" | "high";
 const MAX_STEPS = 12;
 
 const NOT_CONFIRMED = JSON.stringify({
@@ -25,7 +24,8 @@ const NOT_CONFIRMED = JSON.stringify({
 /** Runs one user message to the end of Genie's reply, reporting each step as it happens. */
 export async function* runTurn(user: User, chat: Chat, text: string): AsyncGenerator<GenieEvent> {
   const started = Date.now();
-  const stats: TurnStats = { model: MODEL, tool_calls: 0, ms: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 };
+  const { model, effort } = await getSettings();
+  const stats: TurnStats = { model, tool_calls: 0, ms: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 };
   const tools = await connectTools(user.id);
   try {
     const history = await loadMessages(chat.id), system = systemPrompt(user);
@@ -61,13 +61,13 @@ export async function* runTurn(user: User, chat: Chat, text: string): AsyncGener
         break;
       }
       const stream = client().beta.messages.stream({
-        model: MODEL,
+        model,
         max_tokens: 16_000,
         system,
         tools: tools.definitions,
         messages: [...history, ...fresh],
         cache_control: { type: "ephemeral" },
-        output_config: { effort: EFFORT },
+        output_config: { effort },
         // A new release may change the prompt or tools. Old chats then lose
         // their earlier reasoning instead of failing.
         thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },

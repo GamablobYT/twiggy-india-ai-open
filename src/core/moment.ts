@@ -1,5 +1,6 @@
 import type { User } from "@/db/tables";
 import { CITIES, type City } from "./geo";
+import { getSettings } from "./settings";
 
 // What time it is for the user, and what it is like outside. Used only for ideas:
 // it never changes what is safe, in stock or allowed.
@@ -12,7 +13,6 @@ const cache = new Map<string, { until: number; weather: Promise<Weather | null> 
 
 /** From Open-Meteo, for the centre of the city. The user's own address is never sent. */
 async function load(city: City): Promise<Weather | null> {
-  if (process.env.WEATHER === "off") return null;
   const { lat, lng } = CITIES[city];
   const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,precipitation,weather_code`, { signal: AbortSignal.timeout(1500) });
   if (!res.ok) throw new Error(`Weather: ${res.status}`);
@@ -46,7 +46,8 @@ export function describeMoment(now: Date, weather: Weather | null, city: string)
   };
 }
 
-export const momentFor = async (user: Pick<User, "city">, now = new Date()) => describeMoment(now, await weatherIn(user.city as City), user.city);
+export const momentFor = async (user: Pick<User, "city">, now = new Date()) =>
+  describeMoment(now, (await getSettings()).weather === "off" ? null : await weatherIn(user.city as City), user.city);
 
 const BY_TIME: Record<Moment["part"], string[]> = {
   breakfast: ["Idli Sambar", "Rava Upma", "Aloo Paratha", "Masala Dosa"],

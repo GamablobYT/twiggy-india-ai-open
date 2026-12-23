@@ -162,3 +162,9 @@ export const chatMessages = sqliteTable("chat_messages", {
   content: text("content", { mode: "json" }).$type<ChatContent>().notNull(),
   createdAt: at("created_at").notNull().$defaultFn(now),
 }, (t) => [primaryKey({ columns: [t.chatId, t.seq] })]);
+
+/** What the owner chose in the dev panel, over the values in .env. */
+export const settings = sqliteTable("settings", {
+  name: text("name").primaryKey(),
+  value: text("value").notNull(),
+});
