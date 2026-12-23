@@ -113,7 +113,7 @@ Each stage ends in something that works, so a short deadline cuts from the botto
 6. Web UI, streaming, tool trace, cart, live tracking (G1, G3)
 7. Eval script, baseline, fix, re-run (M6). Keep both results: the walkthrough asks for one failure and what changed.
 8. README, ARCHITECTURE.md, real-client check
-9. Bonus: "your usual" (G2), Hinglish (with eval cases), voice through the browser, Groq or Sarvam, suggestions by time of day and weather, group orders from a shared link. In a group order every friend's allergens and diet apply to what they add.
+9. Bonus: "your usual" (G2), Hinglish (with eval cases), voice through Sarvam, ElevenLabs, Groq or the browser, suggestions by time of day and weather, group orders from a shared link. In a group order every friend's allergens and diet apply to what they add.
 
 ## 8. Risks
 

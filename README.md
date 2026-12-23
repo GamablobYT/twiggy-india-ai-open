@@ -128,9 +128,13 @@ It runs on Vercel with a Neon Postgres database, both in Singapore.
 - With an outside assistant, the server can't see whether a person really said yes. It makes sure there was a preview and that nothing changed since. Genie is stricter: code checks the user's own message.
 - The dataset has no fish allergen tag. We add one for dishes with "fish" in the name.
 - An allergy we have no data for, such as sesame, blocks ordering instead of being ignored.
-- Voice in can use the browser, Groq (Whisper) or Sarvam, and voice out the browser or Sarvam. The browser is the default, and Chrome and Safari may send the audio to Google or Apple. With Groq or Sarvam, recordings go through our server to that company, and we keep none of them.
+- Voice in tries Sarvam, then ElevenLabs, then Groq (Whisper), then the browser. Voice out tries ElevenLabs, then Sarvam, then the browser. A service needs its key in `.env`, and one that fails hands over to the next in the middle of a sentence. The owner can put another one first in `/dev`.
+- When a service has no credits left, that is saved and Genie skips it. Sarvam's credits are bought once, so it stays out until its key changes or "Check voice keys" in `/dev` works again. The others are tried again after a day.
+- With a service, the sound goes through our server to that company, and we keep none of it. With the browser's own listening, Chrome and Safari may send it to Google or Apple.
+- Nobody has to pick a language with a service. A browser listens for one language only, so there Genie uses Hindi if the browser is set to Hindi, and otherwise Indian English.
 - The microphone needs https (or localhost) and the browser's permission. Browser panes inside other apps often block it.
-- The browser's own listening works in Chrome. Opera, Brave and Firefox have no speech service, so there Genie uses Groq or Sarvam if either key is set, and otherwise says that voice isn't available.
+- The browser's own listening works in Chrome. Opera, Brave and Firefox have no speech service, so without a service, Genie says there that voice isn't available.
+- The page sends sound over a WebSocket. On Vercel this needs Fluid compute, which `vercel.json` turns on.
 - Weather comes from [Open-Meteo](https://open-meteo.com/), whose free service is for non-commercial use. If it doesn't answer in 1.5 seconds, the ideas go by the time alone. `WEATHER=off` turns it off.
 - Delivery times start from the city centre until a user shares their location. Typing an address does not move that point.
 - Rate limits are counted per server instance.
