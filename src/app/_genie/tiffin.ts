@@ -15,11 +15,15 @@ import type { OrderOutput } from "@/core/schemas";
 
 /** `open` while choosing dishes, `closed` for show, or how far an order has got. */
 export type Stage = "open" | "closed" | OrderOutput["status"];
-/** A new `id` is a different tiffin, so the old one leaves and this one arrives. */
-export type TiffinState = { id: string; code: string; count: string; stage: Stage };
+/**
+ * A new `id` is a different tiffin, so the old one leaves and this one arrives.
+ * `peek` is for phones, where only the lid shows until it is tapped: the lid is
+ * shut, the handle is folded away, and we look at it straight on.
+ */
+export type TiffinState = { id: string; code: string; count: string; stage: Stage; peek: boolean };
 
-const TILT = 0.24; // how far we look down on it, in radians
-const LID = 27;
+const TILT = 0.24, PEEK_TILT = 0.06; // how far we look down on it, in radians
+const LID = 27; // taller when words are engraved on it
 const LIFT = 20;
 const DROP = 44;
 const FOOT = 9;
@@ -111,7 +115,7 @@ const bowl = (r: number, h: number) => lathe([
   [0, 1], [r - 12, 1], [r - 6, 2], [r - 2.5, 4.5], [r - 0.6, 8.5], [r, 14], [r, h - 11], [r + 0.5, h - 9], [r + 3, h - 7.5], [r + 4, h - 5],
   [r + 3.5, h - 2.5], [r + 1, h - 1], [r - 2, h - 1.5], [r - 4, h - 4], [r - 5, h - 9], [r - 5, 14], [r - 14, 6], [0, 6],
 ]);
-const lidShape = (r: number) => lathe([
+const lidShape = (r: number, LID: number) => lathe([
   [r + 4, 0], [r + 6, 1.5], [r + 6, LID - 7], [r + 5, LID - 3.5], [r + 1, LID - 0.8], [r - 6, LID], [r - 14, LID - 1.5], [r - 20, LID],
   [r * 0.6, LID + 6], [r * 0.3, LID + 9], [0, LID + 10],
 ]);
@@ -158,6 +162,15 @@ function engrave(row: HTMLElement) {
     g.fill();
   }
 
+  // How far an order has got, as strips of enamel.
+  for (const strip of row.querySelectorAll("u")) {
+    const at = strip.getBoundingClientRect();
+    g.fillStyle = getComputedStyle(strip).backgroundColor;
+    g.beginPath();
+    g.roundRect(at.left - box.left, at.top - box.top, at.width, at.height, at.height / 2);
+    g.fill();
+  }
+
   // Every word goes where the browser put it, so the lines break the same way.
   const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT), range = document.createRange();
   for (let node = texts.nextNode(); node; node = texts.nextNode()) {
@@ -186,7 +199,7 @@ function engrave(row: HTMLElement) {
 type Stud = { button: HTMLButtonElement; group: Group; cap: Group; dome: Mesh; angle: number; x: number; dip: Spring };
 type TierModel = { group: Group; steel: Mesh; label: Mesh<BufferGeometry, MeshStandardMaterial>; food: Group; studs: Stud[]; words: string; y: Spring; r: number; h: number };
 
-export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: TiffinState) {
+export function mountTiffin(root: HTMLElement, stack: HTMLElement, plate: HTMLElement, first: TiffinState) {
   const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
   renderer.toneMapping = NeutralToneMapping;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -227,6 +240,8 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
   const lid = new Group(), handle = new Group();
   body.add(lid, handle);
   const lidMesh = part(steel, lid), lettering = part(paint, lid), knob = part(light, lid);
+  const engraved = new Mesh<BufferGeometry, MeshStandardMaterial>(undefined, new MeshStandardMaterial({ transparent: true, roughness: 0.6, depthWrite: false }));
+  lid.add(engraved);
   const foot = part(steel), arch = part(bright, handle), grip = part(pink, handle);
   const straps = [part(bright), part(bright)], bolts = [part(bright), part(bright)];
 
@@ -256,24 +271,25 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
 
   const tiers = new Map<HTMLElement, TierModel>(), goals = new Map<HTMLElement, number>();
   const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let state = first, r = 0, painted = "", total = 0, layout = "";
+  let state = first, r = 0, tall = LID, painted = "", carved = "", total = 0, layout = "";
+  let view = { width: 1, height: 1, top: 0 }, pop = 0, sinceReveal = 99;
   let started = false, swapped = false, visible = true, fonts = false;
   let frame = 0, last = 0, clock = 0, sinceStage = 99, nextPuff = 0, clunk = false;
   let drag: { id: number; x: number; from: number } | null = null, look = 0;
   let hovered: Element | null = null, pressed: Element | null = null;
   const pile = spring(0), lift = spring(0), lidTilt = spring(0), base = spring(0), turn = spring(0), lean = spring(0);
-  const hop = spring(0), slide = spring(0), cook = spring(0), ride = spring(0);
+  const bow = spring(0), hop = spring(0), slide = spring(0), cook = spring(0), ride = spring(0);
 
   const swap = (m: Mesh, g: BufferGeometry) => { m.geometry.dispose(); m.geometry = g; };
 
   /** Rebuilds the parts whose size depends on the panel's width. */
   function shape(radius: number) {
     r = radius;
-    swap(lidMesh, lidShape(r));
+    swap(lidMesh, lidShape(r, tall));
     swap(lettering, new CylinderGeometry(r + 6.4, r + 6.4, 22, 128, 1, true, Math.PI));
     lettering.position.y = LID / 2 - 2;
     swap(knob, new SphereGeometry(9, 32, 16));
-    knob.position.y = LID + 14;
+    knob.position.y = tall + 14;
     swap(foot, footShape(r));
     const x = r + 11;
     const path = [[-x, 0], [-x, 26], [-x + 6, 46], [-x + 26, 60], [-46, GRIP], [46, GRIP], [x - 26, 60], [x - 6, 46], [x, 26], [x, 0]];
@@ -283,7 +299,22 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
     grip.position.y = GRIP;
     straps.forEach((s, i) => { swap(s, new BoxGeometry(5, 1, 20)); s.position.x = i ? x : -x; });
     bolts.forEach((b, i) => { swap(b, new CylinderGeometry(8, 8, 9, 24)); b.rotation.z = Math.PI / 2; b.position.x = i ? x + 1 : -x - 1; });
-    painted = "";
+    painted = carved = "";
+  }
+
+  /** Engraves the lid, when the page has put words on it. */
+  function carve() {
+    lettering.visible = !plate.offsetHeight;
+    engraved.visible = !lettering.visible;
+    const words = `${plate.innerHTML}|${plate.offsetWidth}|${plate.offsetHeight}|${r}|${fonts}`;
+    if (lettering.visible || words === carved) return;
+    carved = words;
+    const w = plate.offsetWidth, h = plate.offsetHeight / SLOPE, round = r + 6.6;
+    engraved.material.map?.dispose();
+    engraved.material.map = engrave(plate);
+    engraved.material.needsUpdate = true;
+    swap(engraved, new CylinderGeometry(round, round, h, 48, 1, true, -w / round / 2, w / round));
+    engraved.position.y = h / 2;
   }
 
   /** Paints the city code and count on the lid, the way dabbawalas mark theirs. */
@@ -384,17 +415,12 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
     if (!width || !visible) return;
     const size = renderer.getSize(new Vector2());
     if (size.x !== width || size.y !== height) renderer.setSize(width, height, false);
-    const radius = Math.round(stack.offsetWidth / 2);
-    if (radius !== r) shape(radius);
-
-    const middle = -(height / 2 - top) / SLOPE;
-    const away = Math.max(1150, height * 4); // further back for a tall stack, so it does not taper
-    camera.aspect = width / height;
-    camera.fov = (2 * Math.atan(height / 2 / away) * 180) / Math.PI;
-    camera.position.set(0, middle + away * Math.sin(TILT), r + away * SLOPE);
-    camera.lookAt(0, middle, r);
-    camera.far = away * 2;
-    camera.updateProjectionMatrix();
+    const radius = Math.round(stack.offsetWidth / 2), lidHeight = Math.max(LID, plate.offsetHeight / SLOPE);
+    if (radius !== r || lidHeight !== tall) {
+      tall = lidHeight;
+      shape(radius);
+    }
+    view = { width, height, top };
 
     const rows = [...stack.children] as HTMLElement[];
     total = stack.offsetHeight / SLOPE;
@@ -414,10 +440,11 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
       goals.set(row, goal);
     }
     letter();
+    carve();
     light.color.set(LIGHT[state.stage]);
     steel.color.set(state.stage === "CANCELLED" ? "#98a5a1" : "#e6eaea");
     // The chat re-renders this for every word it streams. Draw only if something changed.
-    const now = [width, height, top, JSON.stringify(state), ...[...tiers.values()].map((t) => t.words + t.studs.map((s) => s.button.disabled)), ...goals.values()].join();
+    const now = [width, height, top, carved, JSON.stringify(state), ...[...tiers.values()].map((t) => t.words + t.studs.map((s) => s.button.disabled)), ...goals.values()].join();
     if (now === layout) return;
     layout = now;
     if (!started || swapped) {
@@ -455,6 +482,9 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
     }
   }
 
+  /** Whether only the lid shows. Wider pages have room for the whole tiffin. */
+  const peeking = () => state.peek && plate.offsetHeight > 0;
+
   function step(dt: number) {
     let busy = false, topOfPile = 0;
     for (const [row, t] of tiers) {
@@ -462,7 +492,13 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
       topOfPile = Math.max(topOfPile, t.y.at + t.h - 3);
       for (const s of t.studs) busy = pull(s.dip, s.button === pressed && !s.button.disabled ? 1 : 0, dt, 700, 34, 0.01) || busy;
     }
-    const { stage } = state, open = isOpen(stage);
+    const { stage } = state, shut = peeking(), open = isOpen(stage) && !shut && pop <= 0;
+    sinceReveal += dt;
+    if (pop > 0) {
+      busy = true;
+      if ((pop -= dt) <= 0 && isOpen(stage)) lift.speed = 620; // off comes the lid
+    }
+    busy = pull(bow, shut ? 1 : 0, dt, 90, 15, 0.002) || busy;
     busy = pull(pile, topOfPile, dt, 260, 24) || busy;
     busy = pull(lift, open ? LIFT : 0, dt, 190, 17) || busy;
     busy = pull(lidTilt, open ? -0.15 : 0, dt, 150, 17, 0.001) || busy;
@@ -487,15 +523,15 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
   /** Steam and petals. Returns whether any are in the air. */
   function drift(dt: number) {
     let any = false;
-    const steaming = cook.at > 0.3 || (state.stage === "DELIVERED" && sinceStage < 4);
+    const steaming = cook.at > 0.3 || (state.stage === "DELIVERED" && sinceStage < 4) || (state.stage === "open" && state.count !== "0" && pop <= 0 && sinceReveal < 1.8);
     if (steaming && started && !swapped && (nextPuff -= dt) < 0) {
-      nextPuff = cook.at > 0.3 ? 0.11 : 0.3;
+      nextPuff = cook.at > 0.3 || sinceReveal < 1.8 ? 0.11 : 0.3;
       const p = steam.find((p) => p.age >= p.life);
       if (p) {
         const side = Math.random() < 0.5 ? -1 : 1, fromRim = cook.at > 0.3 && Math.random() < 0.6;
         Object.assign(p, { age: 0, life: 1.1 + Math.random() * 0.6, drift: fromRim ? side * 26 : (Math.random() - 0.5) * 22 });
         p.x = fromRim ? side * (r + 2) : (Math.random() - 0.5) * r;
-        p.y = pile.at + (fromRim ? 4 : LID + lift.at);
+        p.y = pile.at + (fromRim ? 4 : tall + lift.at);
       }
     }
     for (const p of steam) {
@@ -529,7 +565,7 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
     const boil = live * cook.at * Math.max(0, Math.sin(clock * 2.4) + 0.35);
     const chatter = boil * Math.abs(Math.sin(clock * 21)) * 6;
     const swing = live * ride.at * Math.sin(clock * 2.8) * 0.055 + boil * Math.sin(clock * 33) * 0.006 + lean.at;
-    const raise = Math.max(0, hop.at) + cook.at * 22 + ride.at * (13 + live * Math.sin(clock * 5.6) * 4);
+    const raise = Math.max(0, hop.at) + (1 - bow.at) * (cook.at * 22 + ride.at * 13) + ride.at * live * Math.sin(clock * 5.6) * 4;
     const squash = Math.min(0.12, Math.max(0, -hop.at) / 140);
 
     for (const t of tiers.values()) t.group.position.y = t.y.at;
@@ -538,10 +574,11 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
     lid.rotation.z = boil * Math.sin(clock * 17) * 0.03;
     knob.scale.setScalar(1 + (state.stage === "PLACED" ? live * 0.22 * Math.max(0, Math.sin(clock * 4)) : 0));
     foot.position.y = base.at;
-    const top = pile.at + LID - 8, length = top - base.at + FOOT;
+    const top = pile.at + tall - 8, length = top - base.at + FOOT;
     straps.forEach((s) => { s.scale.y = length; s.position.y = top - length / 2; });
     bolts.forEach((b) => { b.position.y = top; });
     handle.position.y = top;
+    handle.rotation.x = -1.5 * bow.at; // folds back, behind the lid
 
     // It hangs from the handle, so it swings around the grip. A squash keeps the base where it is.
     const pivot = top + GRIP;
@@ -573,7 +610,21 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
         s.button.style.translate = `${x.toFixed(1)}px ${y.toFixed(1)}px`;
       }
     }
+    aim();
     renderer.render(scene, camera);
+  }
+
+  /** Points the camera so that y = 0 at the front of the steel is always where the page has the top of the stack. */
+  function aim() {
+    const { width, height, top } = view, tilt = TILT + (PEEK_TILT - TILT) * bow.at;
+    const middle = -(height / 2 - top) / Math.cos(tilt);
+    const away = Math.max(1150, height * 4); // further back for a tall stack, so it does not taper
+    camera.aspect = width / height;
+    camera.fov = (2 * Math.atan(height / 2 / away) * 180) / Math.PI;
+    camera.position.set(0, middle + away * Math.sin(tilt), r + away * Math.cos(tilt));
+    camera.lookAt(0, middle, r);
+    camera.far = away * 2;
+    camera.updateProjectionMatrix();
   }
 
   /** Leaves a picture of the old tiffin that is carried off to the left. */
@@ -644,6 +695,7 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
   const sizes = new ResizeObserver(sync);
   sizes.observe(root);
   sizes.observe(stack);
+  sizes.observe(plate);
   const sight = new IntersectionObserver(([entry]) => { visible = entry!.isIntersecting; layout = ""; sync(); });
   sight.observe(root);
 
@@ -657,6 +709,8 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
     tiers.clear();
     scene.traverse((o) => { if (o instanceof Mesh) o.geometry.dispose(); });
     steam.forEach((p) => p.s.material.dispose());
+    engraved.material.map?.dispose();
+    engraved.material.dispose();
     const used = [steel, bright, pink, light, stud, studLit, studOff, curry, leaf, flame, core, road, ...petals, paint, paintMap, rings, soft, scene.environment!];
     for (const m of [...used, capShape, ringShape, barShape]) m.dispose();
     renderer.dispose();
@@ -672,8 +726,11 @@ export function mountTiffin(root: HTMLElement, stack: HTMLElement, first: Tiffin
 
   return {
     update(next: TiffinState) {
-      const before = state;
+      const before = state, wasPeeking = peeking();
       state = next;
+      // Let it rise first, then take off the lid.
+      if (wasPeeking && !next.peek && !calm.matches) { pop = 0.3; sinceReveal = -0.3; }
+      if (next.peek) { pop = 0; sinceReveal = 99; }
       // Placing the order closes the lid on the same tiffin. Any other new id is another tiffin.
       const same = before.id === next.id || (before.stage === "open" && next.stage === "PLACED" && before.count === next.count);
       if (!same) {

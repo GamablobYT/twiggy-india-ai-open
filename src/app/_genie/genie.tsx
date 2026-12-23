@@ -8,7 +8,7 @@ import type { CartOutput, OrderOutput } from "@/core/schemas";
 import { api, rupees } from "./api";
 import { Arrow, Cooker, Lamp, MiniDabba } from "./art";
 import { HEADLINE, isOver, Journey, Preview, SHORT, Steps, Tracker } from "./cards";
-import { Dabba, Tier } from "./dabba";
+import { Dabba, Tier, useLidInSlot } from "./dabba";
 import { addEvent, type Part } from "./feed";
 import { ProfileDialog } from "./profile";
 import { allergenName, DIET_NAMES, type Profile } from "./profile-fields";
@@ -36,6 +36,8 @@ export function Genie({ initial }: { initial: PageState }) {
   const box = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const input = useRef<HTMLTextAreaElement>(null);
+  const page = useRef<HTMLDivElement>(null), slot = useRef<HTMLButtonElement>(null), panel = useRef<HTMLElement>(null);
+  useLidInSlot(page, slot, panel, box);
 
   const kept = shelf.map((id) => orders[id]!);
   const active = kept.filter((o) => !isOver(o));
@@ -81,13 +83,18 @@ export function Genie({ initial }: { initial: PageState }) {
     setFeed((f) => addEvent(f, e));
   }
 
+  function closePanel() {
+    setPanelOpen(false);
+    panel.current!.querySelector(".inside")!.scrollTo({ top: 0 }); // the lid has to be at the top to fit its place
+  }
+
   async function send(text: string) {
     const message = text.trim();
     if (!message || busy) return;
     setBusy(true);
     atBottom.current = true;
     setDraft("");
-    setPanelOpen(false);
+    closePanel();
     receive({ type: "user", text: message });
     try {
       const res = await fetch("/api/genie", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: message }) });
@@ -145,8 +152,12 @@ export function Genie({ initial }: { initial: PageState }) {
   const filled = shown ? shown.items.reduce((n, i) => n + i.quantity, 0) : cart.item_count;
   const others = waiting.filter((o) => !isOver(o)).length + (shown && cart.item_count ? 1 : 0);
 
+  const from = shown?.restaurant.name ?? cart.restaurant?.name;
+  const headline = shown ? HEADLINE[shown.status] : cart.item_count ? `${cart.item_count} in your dabba` : "Your dabba is empty";
+  const sum = shown || cart.item_count ? rupees((shown ?? cart).total) : "";
+
   return (
-    <div className="genie app">
+    <div className="genie app" ref={page}>
       <header>
         <p className="brand"><Lamp working={busy} />Twiggy Genie</p>
         <button className="limits" aria-label={`Your profile. ${profile.city}, ${limits}`} onClick={() => setProfileOpen(true)}>
@@ -181,17 +192,12 @@ export function Genie({ initial }: { initial: PageState }) {
           <Cooker on={busy}>{thinking && "Genie is thinking"}</Cooker>
         </div>
 
-        <button className="dabba-bar" aria-expanded={panelOpen} onClick={() => setPanelOpen(true)}>
-          <MiniDabba status={shown?.status} />
-          <span>
-            <b key={shown?.status}>{shown ? HEADLINE[shown.status] : cart.item_count ? `${cart.item_count} in your dabba` : "Your dabba is empty"}</b>
-            {(shown || cart.restaurant) && <small>{(shown ?? cart).restaurant!.name}{others > 0 && ` and ${others} more`}</small>}
-          </span>
-          {!shown && cart.item_count > 0 && <strong>{rupees(cart.total)}</strong>}
-          {shown && shown.status !== "CANCELLED" && <Journey status={shown.status} />}
-        </button>
-
         {draft.length > MAX_MESSAGE - 100 && <p className="left" role="status">{draft.length < MAX_MESSAGE ? `${MAX_MESSAGE - draft.length} characters left` : "That's the longest message Genie can read."}</p>}
+        {/* On phones the lid of the dabba is drawn over this button. */}
+        <button
+          className="lid-slot" ref={slot} aria-expanded={panelOpen} onClick={() => { input.current?.blur(); setPanelOpen(true); }}
+          aria-label={[`Open your dabba. ${headline}`, from, sum, others > 0 && `${others} more`].filter(Boolean).join(", ")}
+        />
         <form className="composer" onSubmit={(e: FormEvent) => { e.preventDefault(); send(draft); }}>
           <textarea
             ref={input} rows={1} value={draft} maxLength={MAX_MESSAGE} aria-label="Message Genie"
@@ -203,13 +209,19 @@ export function Genie({ initial }: { initial: PageState }) {
         </form>
       </main>
 
-      {panelOpen && <button className="shade" aria-label="Close your dabba" onClick={() => setPanelOpen(false)} />}
-      <aside className={`panel ${panelOpen ? "open" : ""}`} aria-label="Your dabba">
-        <button className="close" onClick={() => setPanelOpen(false)}>Close</button>
+      <div className={`shade ${panelOpen ? "on" : ""}`} onClick={closePanel} />
+      <aside className={`panel ${panelOpen ? "open" : ""}`} ref={panel} aria-label="Your dabba"><button className="close" onClick={closePanel}>Close</button><div className="inside">
         <h2>Your dabba</h2>
         {shown ? <p className="status" key={`${shown.order_id} ${shown.status}`} aria-live="polite">{HEADLINE[shown.status]}</p> : null}
         <p className="from">{shown ? `${shown.restaurant.name}, ${rupees(shown.total)}` : cart.restaurant ? `From ${cart.restaurant.name}` : "Dishes you pick stack up here."}</p>
-        <Dabba id={shown?.order_id ?? CART} city={profile.city} count={`${filled}`} stage={shown?.status ?? "open"}>
+        <Dabba
+          id={shown?.order_id ?? CART} city={profile.city} count={`${filled}`} stage={shown?.status ?? "open"} peek={!panelOpen} onLid={closePanel}
+          label={<>
+            <b>{headline}</b>
+            <small>{from ? `${from}${others > 0 ? ` +${others}` : ""}` : "Dishes you pick stack up here"}</small>{sum && <strong>{sum}</strong>}
+            {shown && shown.status !== "CANCELLED" && <Journey status={shown.status} />}
+          </>}
+        >
           {!shown && cart.items.map((item) => (
             <Tier key={item.dish_id}>
               <b>{item.name}</b>
@@ -244,7 +256,7 @@ export function Genie({ initial }: { initial: PageState }) {
             ))}
           </section>
         )}
-      </aside>
+      </div></aside>
 
       {profileOpen && (
         <ProfileDialog
