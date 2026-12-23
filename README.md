@@ -8,6 +8,14 @@ Order food by talking. Twiggy is a food delivery app in six Indian cities, and t
 
 The safety rules (allergens, diet, budget, confirmation) are in the server's code. They hold whichever model is on the other end.
 
+Genie also:
+
+- **Talks.** Tap the mic and speak in English or Hindi. The reply and the bill are read out, and the mic opens again when Genie asks something. It needs a browser with speech recognition: Chrome, Edge or Safari, not Firefox.
+- **Understands Hinglish**: "bhai 250 ke andar kuch teekha mangwa do".
+- **Takes group orders.** Tap "Order with friends" under the dabba and share the link. Friends need no account. Each picks from the same menu within their own diet and allergies, taps "I'm done" when finished, and the host places one order.
+- **Knows your usual**, from your past orders: "my usual", "same as last time".
+- **Suggests what suits the moment**: the hour and the live weather in your city decide the opening ideas.
+
 How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Get a test token
@@ -64,18 +72,22 @@ cp .env.example .env    # add ANTHROPIC_API_KEY for the chat
 npm run dev             # http://localhost:3000
 ```
 
-The database is a SQLite file that sets itself up on the first run. The API and the MCP server work without a Claude key. `/dev` is a plain page for trying the commerce API by hand, in development only.
+The database is a SQLite file that sets itself up on the first run. The API and the MCP server work without a Claude key. `/dev` is a plain page with the settings and a way to try the commerce API by hand.
+
+### Settings
+
+The Claude model, reasoning level, voice services, order speed and weather start from `.env` (see `.env.example`). Choices made in `/dev` win over `.env`, count for everyone from the next message, and are kept in the database. API keys stay in the environment: the page only shows which ones are set, and can check that the voice keys work. `ADMIN_PASSWORD` protects the page. Without a password, it is open in development and doesn't exist when deployed.
 
 ## Evals
 
-`npm run eval` runs all 40 sample intents, plus 5 traps of our own, from the request to the placed order. The model, agent, MCP server and database are real. The user is a script that says yes to a preview and takes the first suggestion when a dish isn't available. Grading reads the tool calls and the dataset file, not the app's own safety code and not a model's opinion.
+`npm run eval` runs all 40 sample intents, plus 16 cases of our own (Hinglish, "my usual", restaurant names, and traps), from the request to the placed order. The model, agent, MCP server and database are real. The user is a script that says yes to a preview and takes the first suggestion when a dish isn't available. Grading reads the tool calls and the dataset file, not the app's own safety code and not a model's opinion.
 
 | Run on 23 December 2026 | Task success | Constraint violations | Tool calls each | Reply time, median / 95th | Cost each |
 |---|---|---|---|---|---|
-| **Genie**, Claude Sonnet 5.6, the 40 intents | 40/40 | 0 | 3.6 | 3.1 s / 5.9 s | $0.0201 |
-| Genie, our 5 traps | 5/5 | 0 | 4.0 | 3.1 s / 6.2 s | $0.0165 |
-| **No Genie**: Claude Haiku 5.5 with only the MCP tools, the 40 intents | 40/40 | 0 | 3.8 | 3.2 s / 5.6 s | $0.0014 |
-| No Genie, our 5 traps | 5/5 | 0 | 4.0 | 2.9 s / 5.3 s | $0.0014 |
+| **Genie**, Claude Sonnet 5.6, the 40 intents | 40/40 | 0 | 3.6 | 3.3 s / 6.2 s | $0.0181 |
+| Genie, our 16 cases | 16/16 | 0 | 3.4 | 3.0 s / 6.5 s | $0.0146 |
+| **No Genie**: Claude Haiku 5.5 with only the MCP tools, the 40 intents | 40/40 | 0 | 3.7 | 3.0 s / 5.3 s | $0.0013 |
+| No Genie, our 16 cases | 16/16 | 0 | 3.4 | 3.4 s / 6.5 s | $0.0016 |
 
 The "no Genie" rows use a small model with no system prompt (`npm run eval -- --outsider --model claude-haiku-5-5`). They show what the server prevents by itself.
 
@@ -116,5 +128,10 @@ It runs on Vercel with a Neon Postgres database, both in Singapore.
 - With an outside assistant, the server can't see whether a person really said yes. It makes sure there was a preview and that nothing changed since. Genie is stricter: code checks the user's own message.
 - The dataset has no fish allergen tag. We add one for dishes with "fish" in the name.
 - An allergy we have no data for, such as sesame, blocks ordering instead of being ignored.
+- Voice in can use the browser, Groq (Whisper) or Sarvam, and voice out the browser or Sarvam. The browser is the default, and Chrome and Safari may send the audio to Google or Apple. With Groq or Sarvam, recordings go through our server to that company, and we keep none of them.
+- The microphone needs https (or localhost) and the browser's permission. Browser panes inside other apps often block it.
+- The browser's own listening works in Chrome. Opera, Brave and Firefox have no speech service, so there Genie uses Groq or Sarvam if either key is set, and otherwise says that voice isn't available.
+- Weather comes from [Open-Meteo](https://open-meteo.com/), whose free service is for non-commercial use. If it doesn't answer in 1.5 seconds, the ideas go by the time alone. `WEATHER=off` turns it off.
+- Delivery times start from the city centre until a user shares their location. Typing an address does not move that point.
 - Rate limits are counted per server instance.
 - Orders and payments are simulated. An order takes about a minute.

@@ -1,7 +1,7 @@
 # Twiggy Genie: build plan
 
 Deadline: Sunday 27 December 2026 (to be confirmed). Aim: every mandatory, good-to-have and bonus item.
-Status: stages 1 to 3 and 5 to 7 are built and tested locally. Genie passes all 40 intents on Claude Sonnet 5.6 (`npm run eval`, results in `evals/results/`; the first run, before two fixes, is kept there too). README.md and ARCHITECTURE.md are written, and an order was placed through MCP Inspector. Next: deployment (stage 4), then the bonus work (stage 9).
+Status: stages 1 to 3 and 5 to 7 are built and tested locally. Genie passes all 40 intents on Claude Sonnet 5.6 (`npm run eval`, results in `evals/results/`; the first run, before two fixes, is kept there too). README.md and ARCHITECTURE.md are written, and an order was placed through MCP Inspector. The bonus work (stage 9) is built and tested locally too, except that voice has not been tried with a real microphone. Next: deployment (stage 4), then a check on a real phone, and screenshots for the README.
 
 ## 1. What the dataset tells us
 
@@ -35,7 +35,7 @@ Web UI / REST -------------------- /api/* -------------------------+
 - `src/core`: search, ETA, cart, guardrails, confirmation, orders, simulator. All rules live here, once.
 - `src/mcp`: thin tool wrappers over core.
 - `src/agent`: Genie, a real MCP client of `/mcp`. It has no private route to the database.
-- `src/app`: pages and REST routes. `/dev` is a plain page for testing the commerce API by hand. It exists only in development.
+- `src/app`: pages and REST routes. `/dev` is a plain page with the settings and for testing the commerce API by hand. `ADMIN_PASSWORD` protects it.
 - `evals/`, `tests/`, `scripts/`, and `twiggy_genie_v1/` (the dataset, unchanged).
 
 **Simulator:** status is calculated from `placed_at` and a speed setting, so no background worker is needed and it survives serverless restarts. An order takes about a minute (accepted at 6 s, cooking at 14 s, out at 29 to 39 s, delivered at 44 to 64 s), and `SIM_SLOWDOWN` stretches that. Cancelling is allowed until the food leaves the restaurant.
@@ -113,7 +113,7 @@ Each stage ends in something that works, so a short deadline cuts from the botto
 6. Web UI, streaming, tool trace, cart, live tracking (G1, G3)
 7. Eval script, baseline, fix, re-run (M6). Keep both results: the walkthrough asks for one failure and what changed.
 8. README, ARCHITECTURE.md, real-client check
-9. Bonus: "your usual" (G2), Hinglish (with eval cases), voice through the browser's speech API, suggestions by time of day and weather, group orders from a shared link. In a group order every friend's allergens and diet apply to what they add.
+9. Bonus: "your usual" (G2), Hinglish (with eval cases), voice through the browser, Groq or Sarvam, suggestions by time of day and weather, group orders from a shared link. In a group order every friend's allergens and diet apply to what they add.
 
 ## 8. Risks
 

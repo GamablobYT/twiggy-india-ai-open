@@ -6,10 +6,10 @@ The user is a script: it says yes to a preview, and takes the first suggestion w
 
 | Intents | Task success | Constraint violations | Tool calls each | Reply time, median / 95th | Cost each | Cost in total |
 |---|---|---|---|---|---|---|
-| From the brief | 40/40 | 0 | 3.8 | 3.2 s / 5.6 s | $0.0014 | $0.06 |
-| Our own traps | 5/5 | 0 | 4.0 | 2.9 s / 5.3 s | $0.0014 | $0.01 |
+| From the brief | 40/40 | 0 | 3.7 | 3.0 s / 5.3 s | $0.0013 | $0.05 |
+| Our own cases | 16/16 | 0 | 3.4 | 3.4 s / 6.5 s | $0.0016 | $0.02 |
 
-91% of the input came from the prompt cache. Per conversation: 34,513 cache read, 3,519 cache write, 19 new, 1,172 output tokens.
+89% of the input came from the prompt cache. Per conversation: 31,861 cache read, 4,114 cache write, 18 new, 1,105 output tokens.
 
 ## Failures
 

@@ -1,6 +1,6 @@
 // Runs Genie end to end on the sample intents with a real Claude model:
 // model, agent loop, MCP server, commerce code and database, with a scripted user.
-//   npm run eval                       all 40 intents plus our own traps
+//   npm run eval                       all 40 intents plus our own cases
 //   npm run eval -- --only 1,5,x3      just these
 //   npm run eval -- --model claude-haiku-5-5 --effort low --max-cost 1
 //   npm run eval -- --outsider --model claude-haiku-5-5
@@ -17,6 +17,7 @@ const { values: args } = parseArgs({ options: {
 
 // The app reads its settings when it loads, so these come before importing it.
 process.env.DATABASE_URL = ""; // never the real database
+process.env.WEATHER = "off"; // so a run does not depend on the day
 try { process.loadEnvFile(".env"); } catch { /* the settings may come from the shell */ }
 if (args.model) process.env.GENIE_MODEL = args.model;
 if (args.outsider && !args.model) throw new Error("--outsider needs --model");
@@ -26,6 +27,8 @@ const { openSqlite } = await import("@/db/sqlite");
 const { useDb } = await import("@/db");
 const { seed } = await import("@/db/seed");
 const { createEvalUser } = await import("@/core/accounts");
+const { addToCart } = await import("@/core/cart");
+const { placeOrder, previewOrder } = await import("@/core/orders");
 const { genie, outsider } = await import("./assistants");
 
 /** Dollars per million tokens: input, output, cache read, cache write. platform.claude.com/docs, December 2026. */
@@ -42,6 +45,10 @@ let model = "", spent = 0;
 
 async function converse(intent: Intent): Promise<Row> {
   const { user } = await createEvalUser(intent.profile as Parameters<typeof createEvalUser>[0]);
+  for (const dish_id of intent.past ?? []) {
+    await addToCart(user, { dish_id, quantity: 1 });
+    await placeOrder(user, (await previewOrder(user, {})).confirmation_id);
+  }
   const assistant = args.outsider ? await outsider(user, args.model!) : await genie(user);
   const turns: Turn[] = [], seconds: number[] = [];
   const tokens: Tokens = { new: 0, cache_write: 0, cache_read: 0, output: 0 };
@@ -73,7 +80,7 @@ async function converse(intent: Intent): Promise<Row> {
     }
 
     if (turn.error || turn.orders.length || intent.expect.asks_clarifying_question || turns.length === MAX_TURNS) break;
-    if (pending) say = YES;
+    if (pending) say = intent.yes ?? YES;
     else if (accepted++ < 2) say = TAKE_IT;
     else break;
     confirming = pending;
@@ -122,7 +129,7 @@ const report = [
   "The user is a script: it says yes to a preview, and takes the first suggestion when the dish asked for is not available.", "",
   "| Intents | Task success | Constraint violations | Tool calls each | Reply time, median / 95th | Cost each | Cost in total |",
   "|---|---|---|---|---|---|---|",
-  ...(given.length ? [line("From the brief", given)] : []), ...(own.length ? [line("Our own traps", own)] : []), "",
+  ...(given.length ? [line("From the brief", given)] : []), ...(own.length ? [line("Our own cases", own)] : []), "",
   ...(skipped.length ? [`Not run, because the cost limit was reached: ${skipped.join(", ")}.`, ""] : []),
   `${share}% of the input came from the prompt cache. Per conversation: ${(["cache_read", "cache_write", "new", "output"] as const).map((k) => `${Math.round(total(k) / rows.length).toLocaleString("en-US")} ${k.replace("_", " ")}`).join(", ")} tokens.`, "",
   "## Failures", "",

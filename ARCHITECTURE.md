@@ -56,12 +56,32 @@ The id is random and stored only as a hash. It lasts 10 minutes, works once, and
 
 ## Ask or act
 
-One model decides, using a short policy and facts that code adds to every message: the cart, the limits, the time, and whether a preview is waiting.
+One model decides, using a short policy and facts that code adds to every message: the cart, the limits, the time, where each order is right now, and whether a preview is waiting.
 
 - **Act** if there is anything to search on: a dish, a taste, a price, a time. Say what was assumed and show the preview. The preview is where a wrong guess gets caught, so guessing is cheap.
+- **Restaurant names** work without their number: "Chaat Hub" finds Chaat Hub 1. If two in the city share the name, Genie asks which one, unless the user named a dish: then it takes the better match and says which. If the user gave the number and that restaurant lacks the dish, Genie asks, and offers it from the other one if it can. If no restaurant here has the number given, Genie says so and uses the one with that name, or asks if two could serve it.
 - **Ask one question** if there is nothing to go on ("something nice"), if "make it two" has nothing to refer to, or if a restaurant name isn't found.
 
 The server supports this for other models: a search with no food in it returns "ask the user" instead of results.
+
+## Beyond the basics
+
+**Your usual.** Code counts the dishes in a user's past orders; nothing is guessed by a model and nothing extra is stored. "My usual" is an ordinary search limited to those dishes, so it goes through the same checks. A dish that a new allergy rules out is refused, however often it was ordered.
+
+**Time and weather** only choose what to suggest first. Each idea is searched for before it is shown, so every one can be ordered by that user. Only the city's centre is sent to the weather service.
+
+**Voice** turns speech into text and sends it like a typed message, so the yes gate is the same. The browser, Groq or Sarvam does the listening, and the browser or Sarvam the talking. Groq and Sarvam are called from our server, so their keys never reach a page. A recording ends at a pause, and one with no speech in it is not sent. Parts that Whisper itself marks as silence are dropped, because an invented "yes" could order food. If Sarvam can't read a sentence, the browser does. The bill is read out by code, not left to the model, so a listener hears the total before saying yes.
+
+**Settings** (`src/core/settings.ts`) come from `.env`, and a choice in the `/dev` panel wins. Choices are rows in the database, read on every use, because servers on Vercel share nothing else. The panel offers a fixed list for each setting and can't read or change keys. Its password lives in `ADMIN_PASSWORD`, and its cookie is signed with that password, so changing the password logs everyone out.
+
+**Hinglish** is mostly the model's job. Search also understands the common words and the word order ("300 ke andar", "dairy nahi"), for models that pass the sentence on as it is.
+
+**Group orders.** Friends' dishes are stored apart from the host's, and join the cart whenever it is read. So the preview, the confirmation id, the totals and the order cover them with no second path. These rules make it safe:
+
+- Each dish is checked against the person who chose it, when it is added, at the preview and at the order. The host's diet doesn't limit a friend, and a friend's dish never becomes the host's "usual".
+- A dish added after the preview changes the cart, so the old yes no longer counts.
+- A friend can say they are done, and undo it until the host closes or orders. The preview names anyone still choosing, but the host doesn't have to wait.
+- Only the host can order. Friends have a cookie for that one group. The link shows no address, and nobody sees another person's allergies. Names are short and letters only, because the model reads them.
 
 ## Guardrails
 
@@ -87,6 +107,7 @@ The server supports this for other models: a search with no food in it returns "
 | `carts`, `cart_items` | One cart per user, from one restaurant |
 | `confirmations` | Hash of the id, hash of the cart, first or second yes, end time, when it was used |
 | `orders` | A copy of what was ordered, with prices, diet type and allergens as they were |
+| `groups`, `group_members`, `group_items` | A shared order: the link's code, each friend's limits, and what they added |
 | `chats`, `chat_messages` | Genie's conversations, exactly as sent to the model |
 
 **Order status** is worked out from the time the order was placed, so no background job is needed and a restart loses nothing. The page gets changes through server-sent events.
