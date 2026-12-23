@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The lamp from _genie/art.tsx, made bolder so it reads at 16px. favicon.ico and apple-icon.png are drawn from this file. -->
+  <rect width="64" height="64" rx="14" fill="#c4155c"/>
+  <g transform="translate(3.8 -.84) scale(.47)" fill="#f5a81f">
+    <path d="M84 67C103 53 119 66 110 80C104 89 89 87 78 83" fill="none" stroke="#f5a81f" stroke-width="10"/>
+    <path d="M26 80C16 74 6 62 2 49C15 58 28 61 40 60C54 54 74 54 88 64C90 82 74 96 56 96C42 96 32 90 26 80Z"/>
+    <path d="M45 92H69L79 107Q79 112 74 112H40Q35 112 35 107Z"/>
+    <path d="M39 58C43 38 75 38 79 58C66 53 52 53 39 58Z" fill="#fafcf4"/>
+    <circle cx="59" cy="37" r="7" fill="#fafcf4"/>
+  </g>
+</svg>
