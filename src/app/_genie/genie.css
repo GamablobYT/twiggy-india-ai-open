@@ -303,7 +303,7 @@
   & .talk {
     display: flex; align-items: center; gap: 4px; margin: 0 auto 8px; padding: 4px 6px 4px 16px; background: var(--ink); color: #f4f9ef; border-radius: 14px; animation: announce 0.3s;
     & span { font-weight: 500; margin-right: 8px; }
-    & button { min-height: 36px; padding: 4px 12px; border-radius: 10px; &:hover { background: rgb(234 242 228 / 0.17); } &[aria-pressed="true"] { background: var(--marigold); color: var(--ink); font-weight: 700; } }
+    & button { min-height: 36px; padding: 4px 12px; border-radius: 10px; &:hover { background: rgb(234 242 228 / 0.17); } }
     & .stop { text-decoration: underline; text-underline-offset: 4px; }
   }
   & .moment { margin-top: 18px; font-size: 15px; color: var(--ink-soft); text-wrap: balance; & a { color: inherit; } }

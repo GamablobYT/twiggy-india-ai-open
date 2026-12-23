@@ -2,13 +2,19 @@
 
 import { useState } from "react";
 import type { SettingsView } from "@/core/settings";
-import type { SpeechCheck } from "@/core/speech";
+import type { SpeechCheck } from "@/core/speech-check";
+import type { Service } from "@/core/voice-plan";
 
 const LABEL: Record<string, string> = {
   model: "Claude model", effort: "Reasoning level", voice_input: "Voice in", voice_output: "Voice out",
-  groq_model: "Groq model", sarvam_voice: "Sarvam voice", order_slowdown: "Order time (1 is about a minute)", weather: "Weather ideas",
+  groq_model: "Groq model", sarvam_voice: "Sarvam voice", elevenlabs_voice: "ElevenLabs voice", order_slowdown: "Order time (1 is about a minute)", weather: "Weather ideas",
 };
-const SERVICE: Record<string, string> = { browser: "the browser", groq: "Groq", sarvam: "Sarvam" };
+const SERVICE: Record<Service, string> = { groq: "Groq", sarvam: "Sarvam", elevenlabs: "ElevenLabs" };
+/** Choices that need more than their own name. */
+const CHOICE: Record<string, string> = {
+  auto: "automatic", O0HDGZKCNpSHnOXD6aq6: "Kavya (Indian)", QtY3JBOUKEB5xzrRfOKc: "Maisie", g7LVvkPWALzPxOQbF6OE: "Jade",
+};
+const inWords = (order: string[]) => order.join(", then ");
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -33,16 +39,15 @@ export function Settings({ initial }: { initial: SettingsView }) {
     return `Saved: ${LABEL[name]}. Genie uses it from the next message. Reload Genie's page after changing voice.`;
   });
   const check = () => run(async () => {
-    setChecks((await call<{ checks: SpeechCheck[] }>("POST", "/api/admin/check")).checks);
+    const done = await call<{ checks: SpeechCheck[]; view: SettingsView }>("POST", "/api/admin/check");
+    setChecks(done.checks);
+    setView(done.view);
     return "";
   });
 
   const missing = Object.entries(view.keys).filter(([, set]) => !set).map(([name]) => name);
-  const wants = (name: string) => view.settings.find((s) => s.name === name)!;
-  const fellBack = (["input", "output"] as const).filter((way) => {
-    const s = wants(`voice_${way}`);
-    return (s.chosen ?? s.from_env) !== view.voice[way];
-  });
+  const { listen, talk, browser_first, used_up } = view.voice;
+  const listeners = [...(browser_first ? ["the browser"] : []), ...listen.map((x) => SERVICE[x]), ...(browser_first ? [] : ["the browser"])];
 
   return (
     <section className="settings">
@@ -51,18 +56,20 @@ export function Settings({ initial }: { initial: SettingsView }) {
         {view.settings.map((s) => (
           <label key={s.name}>{LABEL[s.name]}
             <select value={s.chosen ?? ""} disabled={busy} onChange={(e) => change(s.name, e.target.value)}>
-              <option value="">{s.from_env} ({s.env})</option>
-              {s.options.map((o) => <option key={o}>{o}</option>)}
+              <option value="">{CHOICE[s.from_env] ?? s.from_env} ({s.env})</option>
+              {s.options.map((o) => <option key={o} value={o}>{CHOICE[o] ?? o}</option>)}
             </select>
           </label>
         ))}
       </form>
-      <p className="note">Genie listens with {SERVICE[view.voice.input]}{view.voice.input === "browser" && (view.voice.backup ? `, or ${SERVICE[view.voice.backup]} where the browser can't (Opera, Firefox)` : ". Opera and Firefox need a Groq or Sarvam key for that")}, and talks with {SERVICE[view.voice.output]}. The first choice in each list is the value from .env.</p>
-      {fellBack.length > 0 && <p className="why">A key is missing, so Genie uses the browser for voice {fellBack.map((w) => (w === "input" ? "in" : "out")).join(" and ")}.</p>}
+      <p className="note">Genie listens with {inWords(listeners)}. It talks with {inWords([...talk.map((x) => SERVICE[x]), "the browser"])}. The first choice in each list is the value from .env.</p>
+      {(Object.entries(used_up) as [Service, string][]).map(([service, at]) => (
+        <p key={service} className="why">{SERVICE[service]} ran out of credits on {new Date(at).toLocaleDateString("en-IN", { day: "numeric", month: "long", timeZone: "Asia/Kolkata" })}, so Genie skips it. {service === "sarvam" ? "After adding credits, press Check voice keys." : "Genie tries it again after a day, or when you press Check voice keys."}</p>
+      ))}
       {missing.length > 0 && <p className="note">Not set: {missing.join(", ")}. Keys go in .env, or in the host&apos;s environment settings.</p>}
       {!view.has_password && <p className="why">ADMIN_PASSWORD is not set, so this page is open on this computer and doesn&apos;t exist when deployed.</p>}
       <p>
-        <button className="main" onClick={check} disabled={busy || (!view.keys.GROQ_API_KEY && !view.keys.SARVAM_API_KEY)}>Check voice keys</button>
+        <button className="main" onClick={check} disabled={busy || (!view.keys.GROQ_API_KEY && !view.keys.SARVAM_API_KEY && !view.keys.ELEVENLABS_API_KEY)}>Check voice keys</button>
         {view.has_password && <> <button onClick={() => run(async () => { await call("DELETE", "/api/admin/session"); location.reload(); return ""; })}>Log out</button></>}
       </p>
       {note && <p className="note" role="status">{note}</p>}

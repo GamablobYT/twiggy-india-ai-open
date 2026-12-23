@@ -1,72 +1,89 @@
-import { groqKey, sarvamKey, type Settings } from "./settings";
+import type { Settings } from "./settings";
+import { keyOf, markUsedUp, SERVICE_NAMES, type Service } from "./voice-plan";
 
-// Speech to text with Groq (Whisper) or Sarvam, and text to speech with Sarvam.
+// Text to speech with ElevenLabs or Sarvam, and speech to text from a recording with Groq
+// (Whisper). Live speech to text is in live-speech.ts.
 // Called from the server, so the keys never reach a browser. No recording is kept.
 
-export const VOICE_LANGUAGES = ["en-IN", "hi-IN"] as const;
-export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number];
-/** Half a minute of speech is far smaller. */
-export const MAX_AUDIO_BYTES = 3_000_000;
 export const MAX_SPOKEN = 1000;
 
 /** Spellings to expect. Nothing here may sound like a yes: a model can repeat its hints when it hears only noise. */
-const WORDS = [
+export const WORDS = [
   "Masala Dosa", "Idli Sambar", "Pav Bhaji", "Vada Pav", "Paneer Tikka", "Paneer Butter Masala", "Chole Bhature", "Dal Makhani", "Veg Thali",
   "Hyderabadi Chicken Biryani", "Chettinad Chicken", "Rogan Josh", "Chicken Kathi Roll", "Hakka Noodles", "Gulab Jamun", "Pani Puri", "Bhel Puri", "Khichdi",
   "Chaat Hub", "Tadka Junction", "Dosa Junction", "Tiffin Express", "Desi Darbar", "Spice House", "Jain", "Bengaluru", "Hyderabad", "Pune",
 ];
 
 /** Details for the owner. Users get a plain sentence instead. */
-export class SpeechError extends Error {}
+export class SpeechError extends Error {
+  constructor(message: string, readonly usedUp = false) { super(message); }
+}
 
-async function call(service: string, url: string, init: RequestInit): Promise<Response> {
-  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(20_000) }).catch((e: Error) => {
-    throw new SpeechError(`${service} did not answer: ${e.message}`);
+const NO_CREDITS = /^(insufficient_quota_error|insufficient_quota|insufficient_credits|quota_exceeded)$/;
+/** Why a service said no. Only a clear "no credits" counts as that, and not "too many requests" or a wrong key. */
+export function refusal(service: Service, status: number | undefined, codes: unknown[], message: unknown): SpeechError {
+  // ElevenLabs also answers 402 when a plan lacks a feature, so there the code decides.
+  const out = codes.some((c) => typeof c === "string" && NO_CREDITS.test(c)) || (service === "sarvam" && status === 402);
+  return new SpeechError(`${SERVICE_NAMES[service]} answered ${status ?? codes.find(Boolean) ?? "no"}: ${String(message || "no reason given").slice(0, 200)}`, out);
+}
+
+type Trouble = { message?: string; code?: string; type?: string; status?: string };
+export async function call(service: Service, url: string, init: RequestInit): Promise<Response> {
+  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(10_000) }).catch((e: Error) => {
+    throw new SpeechError(`${SERVICE_NAMES[service]} did not answer: ${e.message}`);
   });
   if (res.ok) return res;
-  const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-  throw new SpeechError(`${service} answered ${res.status}: ${String(body?.error?.message ?? "no reason given").slice(0, 200)}`);
+  const body = (await res.json().catch(() => null)) as { error?: Trouble; detail?: Trouble | string } | null;
+  const why = body?.error ?? body?.detail;
+  const { message, code, type, status } = typeof why === "object" ? why : { message: why } as Trouble;
+  throw refusal(service, res.status, [code, type, status], message);
 }
 
-function form(audio: Blob, fields: Record<string, string>) {
-  const f = new FormData(), type = audio.type.split(";")[0]!;
-  f.append("file", new Blob([audio], { type }), `speech.${{ "audio/mp4": "mp4", "audio/mpeg": "mp3", "audio/ogg": "ogg" }[type] ?? "webm"}`);
-  for (const [k, v] of Object.entries(fields)) f.append(k, v);
-  return f;
+/** 16-bit mono sound at 16,000 samples a second, as a file. */
+export function wav(sound: Buffer): Uint8Array<ArrayBuffer> {
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0); head.writeUInt32LE(36 + sound.length, 4); head.write("WAVEfmt ", 8); head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(16_000, 24); head.writeUInt32LE(32_000, 28);
+  head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(sound.length, 40);
+  return new Uint8Array(Buffer.concat([head, sound]));
 }
 
-async function groq(audio: Blob, language: VoiceLanguage, model: string) {
-  const res = await call("Groq", "https://api.groq.com/openai/v1/audio/transcriptions", {
-    method: "POST", headers: { authorization: `Bearer ${groqKey()}` },
-    body: form(audio, { model, language: language.slice(0, 2), temperature: "0", response_format: "verbose_json", prompt: `${WORDS.join(", ")}.` }),
-  });
-  const { text = "", segments } = (await res.json()) as { text?: string; segments?: { text: string; no_speech_prob: number }[] };
+/** What was said, or an empty string if nobody spoke. Whisper works out the language by itself. */
+export async function transcribe(recording: Uint8Array<ArrayBuffer>, model: string): Promise<string> {
+  const ask = async (language?: "en" | "hi") => {
+    const form = new FormData();
+    form.append("file", new Blob([recording], { type: "audio/wav" }), "speech.wav");
+    for (const [k, v] of Object.entries({ model, temperature: "0", response_format: "verbose_json", prompt: `${WORDS.join(", ")}.`, ...(language && { language }) })) form.append(k, v);
+    const res = await call("groq", "https://api.groq.com/openai/v1/audio/transcriptions", { method: "POST", headers: { authorization: `Bearer ${keyOf("groq")}` }, body: form });
+    return (await res.json()) as { text?: string; language?: string; segments?: { text: string; no_speech_prob: number }[] };
+  };
+  let reply = await ask();
+  // It can take a few words of Hindi for Urdu, or an accent for another language. Then it gets one more try with a hint.
+  if (reply.language && !/^(english|hindi|en|hi)$/i.test(reply.language)) reply = await ask(/[^\p{Script=Latin}\P{L}]/u.test(reply.text ?? "") ? "hi" : "en");
+  const { text = "", segments } = reply;
   // Whisper makes up words when nobody speaks, and a made-up "yes" could order food.
-  return segments ? segments.filter((s) => !(s.no_speech_prob > 0.6)).map((s) => s.text).join("") : text;
+  return (segments ? segments.filter((s) => !(s.no_speech_prob > 0.6)).map((s) => s.text).join("") : text).replace(/\s+/g, " ").trim();
 }
 
-async function sarvam(audio: Blob, language: VoiceLanguage) {
-  const res = await call("Sarvam", "https://api.sarvam.ai/speech-to-text", {
-    method: "POST", headers: { "api-subscription-key": sarvamKey()! },
-    // "codemix" keeps English words in English letters inside a Hindi sentence.
-    body: form(audio, { model: "saaras:v4", language_code: language, mode: language === "hi-IN" ? "codemix" : "transcribe", keyterms: JSON.stringify(WORDS) }),
-  });
-  return ((await res.json()) as { transcript?: string }).transcript ?? "";
-}
+type Codec = "mp3" | "wav";
+const inHindi = (text: string) => /\p{Script=Devanagari}/u.test(text);
 
-/** What was said, or an empty string if nobody spoke. */
-export async function transcribe(service: "groq" | "sarvam", audio: Blob, language: VoiceLanguage, s: Pick<Settings, "groq_model">): Promise<string> {
-  const text = service === "groq" ? await groq(audio, language, s.groq_model) : await sarvam(audio, language);
-  return text.replace(/\s+/g, " ").trim();
-}
-
-/** Speech as MP3. */
-export async function speak(text: string, voice: Settings["sarvam_voice"]): Promise<Uint8Array<ArrayBuffer>> {
-  const res = await call("Sarvam", "https://api.sarvam.ai/text-to-speech", {
-    method: "POST", headers: { "api-subscription-key": sarvamKey()!, "content-type": "application/json" },
+/** Speech as MP3, or as WAV at the rate that speech to text wants. */
+export async function speakWith(service: Service, text: string, s: Settings, codec: Codec = "mp3"): Promise<Uint8Array<ArrayBuffer>> {
+  if (service === "elevenlabs") {
+    const res = await call(service, `https://api.elevenlabs.io/v1/text-to-speech/${s.elevenlabs_voice}?output_format=${codec === "mp3" ? "mp3_44100_64" : "pcm_16000"}`, {
+      method: "POST", headers: { "xi-api-key": keyOf(service)!, "content-type": "application/json" },
+      body: JSON.stringify({ text, model_id: "eleven_v4_turbo", language_code: inHindi(text) ? "hi" : "en" }),
+    });
+    const audio = Buffer.from(await res.arrayBuffer());
+    if (!audio.length) throw new SpeechError("ElevenLabs sent no audio.");
+    return codec === "mp3" ? new Uint8Array(audio) : wav(audio);
+  }
+  const res = await call("sarvam", "https://api.sarvam.ai/text-to-speech", {
+    method: "POST", headers: { "api-subscription-key": keyOf("sarvam")!, "content-type": "application/json" },
     body: JSON.stringify({
-      text, model: "bulbul:v4-flash", speaker: voice, output_audio_codec: "mp3", speech_sample_rate: 24_000,
-      language_code: /\p{Script=Devanagari}/u.test(text) ? "hi-IN" : "en-IN",
+      text, model: "bulbul:v4-flash", speaker: s.sarvam_voice, output_audio_codec: codec, speech_sample_rate: codec === "mp3" ? 24_000 : 16_000,
+      language_code: inHindi(text) ? "hi-IN" : "en-IN",
     }),
   });
   const [audio] = ((await res.json()) as { audios?: string[] }).audios ?? [];
@@ -74,35 +91,20 @@ export async function speak(text: string, voice: Settings["sarvam_voice"]): Prom
   return new Uint8Array(Buffer.from(audio, "base64"));
 }
 
-export type SpeechCheck = { name: string; ok: boolean; detail: string };
+/** For the owner's log. Used-up credits are also remembered, so the next request goes straight to the next service. */
+export async function noteFailure(service: Service, e: unknown) {
+  console.error(e);
+  if (e instanceof SpeechError && e.usedUp) await markUsedUp(service).catch(console.error);
+}
 
-/** Tries each service that has a key, without a microphone: Sarvam says a sentence and both write it down. */
-export async function checkSpeech(s: Settings): Promise<SpeechCheck[]> {
-  const line = "One masala dosa and two idli sambar.";
-  const attempt = async (name: string, run: () => Promise<string>): Promise<SpeechCheck> => {
-    const started = Date.now();
+/** Tries the services in order. Null if none could, and then the browser's own voice reads it. */
+export async function speak(text: string, s: Settings, services: Service[]): Promise<Uint8Array<ArrayBuffer> | null> {
+  for (const service of services) {
     try {
-      return { name, ok: true, detail: `${await run()} (${((Date.now() - started) / 1000).toFixed(1)} s)` };
+      return await speakWith(service, text, s);
     } catch (e) {
-      return { name, ok: false, detail: (e as Error).message };
+      await noteFailure(service, e);
     }
-  };
-  const checks: SpeechCheck[] = [];
-  let sample: Blob | undefined;
-  if (sarvamKey()) {
-    checks.push(await attempt("Sarvam voice", async () => {
-      const audio = await speak(line, s.sarvam_voice);
-      sample = new Blob([audio], { type: "audio/mpeg" });
-      return `Said "${line}"`;
-    }));
   }
-  const heard = (service: "groq" | "sarvam") => async () => `Heard "${await transcribe(service, sample!, "en-IN", s)}"`;
-  checks.push(...await Promise.all([
-    ...(sample ? [attempt("Sarvam listening", heard("sarvam"))] : []),
-    ...(groqKey() ? [attempt("Groq listening", sample ? heard("groq") : async () => {
-      await call("Groq", "https://api.groq.com/openai/v1/models", { headers: { authorization: `Bearer ${groqKey()}` } });
-      return "The key works";
-    })] : []),
-  ]));
-  return checks;
+  return null;
 }

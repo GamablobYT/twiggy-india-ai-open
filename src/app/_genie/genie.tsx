@@ -13,7 +13,7 @@ import { addEvent, type Part } from "./feed";
 import { Friends, type GroupReply } from "./friends";
 import { ProfileDialog } from "./profile";
 import { allergenName, DIET_NAMES, type Profile } from "./profile-fields";
-import { billAloud, LANGUAGES, useVoice, type Language } from "./voice";
+import { billAloud, useVoice } from "./voice";
 
 const pendingIn = (events: GenieEvent[]) => events.findLast((e) => e.type === "pending")?.id ?? null;
 const CART = "cart";
@@ -242,9 +242,6 @@ export function Genie({ initial }: { initial: PageState }) {
           <div className="talk" role="status">
             {voice.mode === "speaking" ? <><span>Genie is talking</span><button className="stop" onClick={voice.quiet}>Stop</button></> : <>
               <span>{{ asking: "Waiting for the microphone", listening: "Listening", writing: "Writing it down" }[voice.mode]}</span>
-              {voice.mode === "listening" && (Object.keys(LANGUAGES) as Language[]).map((l) => (
-                <button key={l} lang={l} aria-pressed={l === voice.language} onClick={() => voice.switchTo(l)}>{LANGUAGES[l]}</button>
-              ))}
               <button className="stop" onClick={() => { voice.quiet(); setDraft(""); }}>Cancel</button>
             </>}
           </div>

@@ -3,7 +3,8 @@ import { viewCart } from "@/core/cart";
 import { ideasFor } from "@/core/catalogue";
 import { hostGroup } from "@/core/group";
 import { momentFor } from "@/core/moment";
-import { getSettings, voiceModes } from "@/core/settings";
+import { getSettings } from "@/core/settings";
+import { voicePlan } from "@/core/voice-plan";
 import { canConfirm, isRecent, listOrders } from "@/core/orders";
 import type { User } from "@/db/tables";
 import { latestChat, loadMessages, replay } from "./chat";
@@ -17,7 +18,7 @@ export async function pageState(user: User) {
   return {
     profile: profileView(user), events: replay(messages, pending), cart, group, orders,
     ideas: await ideasFor(user, moment), moment: { line: moment.line, weather: moment.weather !== null },
-    voice: voiceModes(settings),
+    voice: (await voicePlan(settings)).modes,
     /** Orders the dabba panel starts with: on their way, or only just finished. */
     shelf: orders.filter(isRecent).map((o) => o.order_id),
   };
