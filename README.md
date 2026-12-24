@@ -1,5 +1,7 @@
 # Twiggy Genie
 
+**Live: [twiggy-india-ai-open.vercel.app](https://twiggy-india-ai-open.vercel.app)**. The MCP server is at `https://twiggy-india-ai-open.vercel.app/mcp`.
+
 Order food by talking. Twiggy is a food delivery app in six Indian cities, and this repo has the three parts the India AI Open brief asks for:
 
 - **Commerce API**: restaurants, menus, carts, orders and an order simulator, on the brief's dataset.
@@ -24,7 +26,7 @@ How it works and why: [ARCHITECTURE.md](ARCHITECTURE.md).
 No sign-up needed. This creates a fresh user with the profile you send:
 
 ```bash
-curl -X POST http://localhost:3000/api/eval/token \
+curl -X POST https://twiggy-india-ai-open.vercel.app/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 # {"token": "twg_...", "expires_at": "...", "profile": {...}}
@@ -32,14 +34,14 @@ curl -X POST http://localhost:3000/api/eval/token \
 
 `diet` is `veg`, `jain`, `eggetarian` or `nonveg`. The cities are Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. Tokens last 30 days.
 
-Send it as `Authorization: Bearer <token>` to `/mcp` (Streamable HTTP).
+Send it as `Authorization: Bearer <token>` to `/mcp` (Streamable HTTP). To use your own copy, replace the address with `http://localhost:3000`. Tokens work only on the server that made them.
 
 ## Connect an MCP client
 
 **MCP Inspector**, from the command line:
 
 ```bash
-npx @modelcontextprotocol/inspector --cli http://localhost:3000/mcp --transport http \
+npx @modelcontextprotocol/inspector --cli https://twiggy-india-ai-open.vercel.app/mcp --transport http \
   --header "Authorization: Bearer <token>" \
   --method tools/call --tool-name search_restaurants --tool-arg query=dosa max_price=300
 ```
@@ -47,7 +49,7 @@ npx @modelcontextprotocol/inspector --cli http://localhost:3000/mcp --transport 
 **Cursor**, in `.cursor/mcp.json`:
 
 ```json
-{ "mcpServers": { "twiggy": { "url": "http://localhost:3000/mcp", "headers": { "Authorization": "Bearer <token>" } } } }
+{ "mcpServers": { "twiggy": { "url": "https://twiggy-india-ai-open.vercel.app/mcp", "headers": { "Authorization": "Bearer <token>" } } } }
 ```
 
 To connect your own account, open your profile in the Genie app. It makes a token and shows the settings for Claude Desktop, Cursor and Claude Code.
