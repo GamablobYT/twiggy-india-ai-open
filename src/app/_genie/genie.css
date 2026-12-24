@@ -1,4 +1,11 @@
 /* Colours from a mithai shop (pistachio, rani pink, marigold) and the steel of a tiffin carrier. */
+/* Phones show the page behind Genie when it is pulled past its ends, and under Safari's bars. It follows what is at the bottom edge. */
+html:has(.genie) {
+  --outside: #dce8d2; /* --pista */
+  &, & body { background: var(--outside); transition: background-color 0.3s; }
+  &:has(.genie dialog[open]) { --outside: color-mix(in srgb, #0f2f28 60%, #dce8d2); } /* pista under the dialog's shade */
+  @media (max-width: 960px) { &:has(.genie.app .panel.open) { --outside: #0f2f28; } } /* --night, the open dabba */
+}
 .genie {
   --pista: #dce8d2;
   --pista-deep: #c2d5b5;
