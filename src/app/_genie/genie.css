@@ -216,6 +216,12 @@
   }
   & form .primary { padding-block: 14px; font-size: 19px; }
   & .switch { display: flex; flex-wrap: wrap; gap: 6px 22px; & button { text-decoration: underline; text-underline-offset: 4px; padding-block: 6px; } }
+  & .new-here {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin-top: 6px;
+    & p { grid-column: 1 / -1; font-weight: 500; }
+    & .outline { padding: 11px 18px; font-weight: 700; border: 2px solid var(--ink); border-radius: 12px; &:hover { background: var(--ink); color: #fff; } }
+    @media (max-width: 480px) { grid-template-columns: 1fr; }
+  }
   & .panel { display: grid; align-content: center; justify-items: center; gap: 0; }
   & .panel .dabba { max-width: 360px; }
   & .panel .tier { min-height: 82px; font-size: 19px; & b { grid-column: 1 / -1; } }

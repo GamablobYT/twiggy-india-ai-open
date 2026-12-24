@@ -11,15 +11,15 @@ import { allergenName, DIET_NAMES, ProfileFields, tasteFrom, tasteToProfile } fr
 /** Signing up has two steps: `signup` asks who you are, then `tastes` asks what you eat. */
 type Mode = "guest" | "signup" | "tastes" | "login";
 const BUTTON: Record<Mode, string> = { guest: "Start ordering", signup: "Continue", tastes: "Create account", login: "Log in" };
-const HELLO: [title: string, lead: string] = ["Tell Genie what you're craving", "It finds a dish that fits your diet, allergies and budget, and orders only when you say yes."];
-const INTRO: Record<Mode, typeof HELLO> = {
-  guest: HELLO, login: HELLO,
+const INTRO: Record<Mode, [title: string, lead: string]> = {
+  login: ["Tell Genie what you're craving", "It finds a dish that fits your diet, allergies and budget, and orders only when you say yes."],
+  guest: ["What do you eat?", "You're ordering as a guest. Genie sticks to these limits, and you can add an email later to keep your orders and chat."],
   signup: ["Create your account", "Your orders, chat and food limits stay with you on every device."],
   tastes: ["What do you eat?", "Genie never picks a dish that breaks your diet or allergies. You can change all of this later in your profile."],
 };
 
 export function Welcome() {
-  const [mode, setMode] = useState<Mode>("guest");
+  const [mode, setMode] = useState<Mode>("login");
   const [taste, setTaste] = useState(tasteFrom());
   const [address, setAddress] = useState("");
   const [error, setError] = useState("");
@@ -98,11 +98,18 @@ export function Welcome() {
             {mode === "tastes" && <button type="button" className="quiet" disabled={busy} onClick={() => go("signup")}>Back</button>}
             <button className="primary" disabled={busy}>{busy ? "One moment…" : BUTTON[mode]}</button>
           </div>
-          {mode !== "tastes" && (
+          {mode === "login" && (
+            <div className="new-here">
+              <p>New here?</p>
+              <button type="button" className="outline" onClick={() => go("signup")}>Create an account</button>
+              <button type="button" className="outline" onClick={() => go("guest")}>Continue as a guest</button>
+            </div>
+          )}
+          {(mode === "guest" || mode === "signup") && (
             <p className="switch">
-              {mode !== "guest" && <button type="button" onClick={() => go("guest")}>Try it as a guest</button>}
-              {mode !== "signup" && <button type="button" onClick={() => go("signup")}>Create an account</button>}
-              {mode !== "login" && <button type="button" onClick={() => go("login")}>Log in</button>}
+              <button type="button" onClick={() => go("login")}>Log in</button>
+              {mode === "guest" && <button type="button" onClick={() => go("signup")}>Create an account</button>}
+              {mode === "signup" && <button type="button" onClick={() => go("guest")}>Continue as a guest</button>}
             </p>
           )}
         </form>
