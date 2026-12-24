@@ -85,8 +85,8 @@ The Claude model, reasoning level, voice services, order speed and weather start
 
 | Run on 24 December 2026 | Task success | Constraint violations | Tool calls each | Reply time, median / 95th | Cost each |
 |---|---|---|---|---|---|
-| **Genie**, Claude Sonnet 5.6, the 40 intents | 40/40 | 0 | 3.6 | 3.0 s / 5.8 s | $0.0195 |
-| Genie, our 16 cases | 16/16 | 0 | 3.4 | 3.0 s / 6.6 s | $0.0150 |
+| **Genie**, Claude Sonnet 5.6, the 40 intents | 40/40 | 0 | 3.6 | 3.1 s / 6.1 s | $0.0180 |
+| Genie, our 16 cases | 16/16 | 0 | 3.4 | 3.0 s / 6.5 s | $0.0149 |
 | **No Genie**: Claude Haiku 5.5 with only the MCP tools, the 40 intents | 40/40 | 0 | 3.8 | 3.1 s / 5.2 s | $0.0015 |
 | No Genie, our 16 cases | 16/16 | 0 | 3.5 | 2.9 s / 6.1 s | $0.0015 |
 
