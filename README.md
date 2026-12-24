@@ -11,6 +11,7 @@ The safety rules (allergens, diet, budget, confirmation) are in the server's cod
 Genie also:
 
 - **Talks.** Tap the mic and speak in English or Hindi. The reply and the bill are read out, and the mic opens again when Genie asks something. With a voice service's key set, it doesn't depend on the browser's own speech recognition. Without one it does, and Firefox, Opera and Brave have none.
+- **Shows menus and places.** Ask "show me the menu of Chaat Hub" or "which places have dosa?" and they come as cards in the chat. Tap a place, or the restaurant's name above the dabba, to open its menu and add dishes by hand.
 - **Understands Hinglish**: "bhai 250 ke andar kuch teekha mangwa do".
 - **Takes group orders.** Tap "Order with friends" under the dabba and share the link. Friends need no account. Each picks from the same menu within their own diet and allergies, taps "I'm done" when finished, and the host places one order.
 - **Knows your usual**, from your past orders: "my usual", "same as last time".

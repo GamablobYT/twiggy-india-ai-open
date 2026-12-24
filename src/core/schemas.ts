@@ -170,6 +170,7 @@ export const friendDoneInput = z.object({ done: z.boolean() });
 export type SearchInput = z.infer<typeof searchInput>;
 export type SearchOutput = z.infer<typeof searchOutput>;
 export type MenuInput = z.infer<typeof menuInput>;
+export type MenuOutput = z.infer<typeof menuOutput>;
 export type DishView = z.infer<typeof dishView>;
 export type CartOutput = z.infer<typeof cartOutput>;
 export type OrderOutput = z.infer<typeof orderOutput>;

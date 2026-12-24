@@ -9,8 +9,9 @@ import { api, rupees } from "./api";
 import { Arrow, Cooker, Lamp, Mic, MiniDabba } from "./art";
 import { HEADLINE, isOver, Journey, Preview, SHORT, Steps, Tracker } from "./cards";
 import { Dabba, Tier, useLidInSlot } from "./dabba";
-import { addEvent, type Part } from "./feed";
+import { addEvent, choices, type Part } from "./feed";
 import { Friends, type GroupReply } from "./friends";
+import { MenuPeek, MenuSheet, Places } from "./menu";
 import { ProfileDialog } from "./profile";
 import { allergenName, DIET_NAMES, type Profile } from "./profile-fields";
 import { billAloud, useVoice } from "./voice";
@@ -36,6 +37,7 @@ export function Genie({ initial }: { initial: PageState }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelError, setPanelError] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
+  const [menuOf, setMenuOf] = useState<string | null>(null); // the restaurant whose menu is open
   const box = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -168,6 +170,15 @@ export function Genie({ initial }: { initial: PageState }) {
     }
   }
 
+  const review = () => send(pending ? "Yes, place the order" : "Show me the order preview");
+
+  function addedByHand(next: CartOutput) {
+    setCart(next);
+    setPending(null); // the preview showed the old cart
+    setPanelError("");
+    setPicked(CART);
+  }
+
   async function startOver() {
     voice.quiet();
     const state = await api<PageState>("DELETE", "/api/genie");
@@ -231,6 +242,7 @@ export function Genie({ initial }: { initial: PageState }) {
               {turn.parts.map((part, n) => (
                 <Piece key={n} part={part} live={busy && i === feed.length - 1} pending={pending} busy={busy} orders={orders} onReply={send} />
               ))}
+              {!(busy && i === feed.length - 1) && <Choices parts={turn.parts} onOpen={setMenuOf} />}
             </div>
           ))}
           <Cooker on={busy}>{thinking && "Genie is thinking"}</Cooker>
@@ -271,7 +283,7 @@ export function Genie({ initial }: { initial: PageState }) {
       <aside className={`panel ${panelOpen ? "open" : ""}`} ref={panel} aria-label="Your dabba"><button className="close" onClick={closePanel}>Close</button><div className="inside">
         <h2>Your dabba</h2>
         {shown ? <p className="status" key={`${shown.order_id} ${shown.status}`} aria-live="polite">{HEADLINE[shown.status]}</p> : null}
-        <p className="from">{shown ? `${shown.restaurant.name}, ${rupees(shown.total)}` : cart.restaurant ? `From ${cart.restaurant.name}` : "Dishes you pick stack up here."}</p>
+        <p className="from">{shown ? `${shown.restaurant.name}, ${rupees(shown.total)}` : cart.restaurant ? <>From <button aria-label={`See the menu of ${cart.restaurant.name}`} onClick={() => setMenuOf(cart.restaurant!.restaurant_id)}>{cart.restaurant.name}</button></> : "Dishes you pick stack up here."}</p>
         <Dabba
           id={shown?.order_id ?? CART} city={profile.city} count={`${filled}`} stage={shown?.status ?? "open"} peek={!panelOpen} onLid={closePanel}
           label={<>
@@ -300,7 +312,8 @@ export function Genie({ initial }: { initial: PageState }) {
           <p className="sum"><span>Total</span><b>{rupees(cart.total)}</b></p>
           <p className="from">About {cart.eta_minutes} min away.{cart.over_budget && ` That's over your usual ${rupees(profile.budget!)}.`}</p>
           {panelError && <p className="problem" role="alert">{panelError}</p>}
-          <button className="primary" disabled={busy} onClick={() => send(pending ? "Yes, place the order" : "Show me the order preview")}>{pending ? `Confirm ${rupees(cart.total)}` : "Review and order"}</button>
+          <button className="primary" disabled={busy} onClick={review}>{pending ? `Confirm ${rupees(cart.total)}` : "Review and order"}</button>
+          <button className="outline" onClick={() => setMenuOf(cart.restaurant!.restaurant_id)}>Add more dishes</button>
         </>}
         {!shown && (cart.item_count > 0 || group) && <Friends group={group} busy={busy} onChange={showGroup} />}
         {shown && isOver(shown) && <button className="quiet away" onClick={() => setShelf((s) => s.filter((id) => id !== shown.order_id))}>Put it away</button>}
@@ -319,6 +332,12 @@ export function Genie({ initial }: { initial: PageState }) {
         )}
       </div></aside>
 
+      {menuOf && (
+        <MenuSheet
+          key={menuOf} restaurantId={menuOf} cart={cart} grouped={group !== null} busy={busy}
+          onCart={addedByHand} onReview={() => send("Show me the order preview")} onClose={() => setMenuOf(null)}
+        />
+      )}
       {profileOpen && (
         <ProfileDialog
           profile={profile} busy={busy} onSaved={saved} onClose={() => setProfileOpen(false)}
@@ -340,5 +359,16 @@ function Piece({ part, live, pending, busy, orders, onReply }: {
     case "preview": return <Preview card={part.preview} live={part.id === pending} busy={busy} onReply={onReply} />;
     case "order": return orders[part.orderId] ? <Tracker order={orders[part.orderId]!} /> : null;
     case "error": return <p className="problem" role="alert">{part.message}</p>;
+    case "menu": case "places": return null; // shown together below the reply
   }
+}
+
+/** Menus and restaurants Genie looked up. Once it has picked one, the others are a tap away. */
+function Choices({ parts, onOpen }: { parts: Part[]; onOpen: (restaurantId: string) => void }) {
+  const { chosen, menus, places } = choices(parts);
+  const row = places.length > 0 && <Places places={places} onOpen={onOpen} />;
+  return <>
+    {menus.map((m) => <MenuPeek key={m.restaurant_id} menu={m} onOpen={onOpen} />)}
+    {row && (chosen ? <details className="trace others"><summary>{places.length} other {places.length === 1 ? "place fits" : "places fit"} too</summary>{row}</details> : row)}
+  </>;
 }

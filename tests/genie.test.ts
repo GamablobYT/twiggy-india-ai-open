@@ -4,9 +4,12 @@ import { isYes } from "@/agent/consent";
 import type { GenieEvent } from "@/agent/events";
 import { runTurn } from "@/agent/genie";
 import { pageState } from "@/agent/state";
+import { addEvent, choices } from "@/app/_genie/feed";
 import { addToCart, viewCart } from "@/core/cart";
+import { getMenu } from "@/core/catalogue";
 import { updateProfile } from "@/core/accounts";
 import { listOrders } from "@/core/orders";
+import { menuInput } from "@/core/schemas";
 import type { User } from "@/db/tables";
 import { add, freshDb, makeUser } from "./helpers";
 import { demoBrain, startMockClaude, thisTurn, type Brain } from "./mock-claude";
@@ -165,6 +168,46 @@ describe("Genie", () => {
         return out;
       }, []);
     expect(joined(replay(await loadMessages(chat.id), chat.pending))).toEqual(joined(live));
+  });
+
+  it("shows the places it found and a menu as cards, without touching the cart", async () => {
+    await updateProfile(user, { allergens: ["dairy"] });
+    user = { ...user, allergens: ["dairy"] };
+    const found = (await say("which places have dosa")).events.filter((e) => e.type === "places").flatMap((e) => e.places);
+    expect(found.length).toBeGreaterThan(1);
+    expect(found[0]).toMatchObject({ dish: { name: expect.stringMatching(/dosa/i) }, eta_minutes: expect.any(Number) });
+
+    const { events } = await say(`menu of ${found[0]!.restaurant_id}`);
+    const { menu } = events.find((e) => e.type === "menu")!;
+    const { dishes } = await getMenu(user, menuInput.parse({ restaurant_id: found[0]!.restaurant_id }));
+    const safe = dishes.filter((d) => d.safe_for_user);
+    expect(menu).toMatchObject({ name: found[0]!.name, safe: safe.length });
+    expect(menu.best.length).toBeGreaterThan(0);
+    for (const d of menu.best) expect(safe.map((s) => s.name)).toContain(d.name);
+    expect((await viewCart(user)).item_count).toBe(0);
+
+    // The page gets the same cards again when the chat is reloaded.
+    const chat = await latestChat(user.id);
+    const cards = replay(await loadMessages(chat.id), chat.pending).filter((e) => e.type === "places" || e.type === "menu");
+    expect(cards).toEqual([{ type: "places", places: found }, { type: "menu", menu }]);
+  });
+
+  it("puts what is left to choose from below the reply", async () => {
+    const parts = async (text: string) => {
+      const turn = [{ type: "user" as const, text }, ...(await say(text)).events].reduce(addEvent, []).at(-1)!;
+      return turn.from === "genie" ? turn.parts : [];
+    };
+    const looked = choices(await parts("which places have dosa"));
+    expect(looked.chosen).toBe(false);
+    const ordered = choices(await parts("dosa"));
+    expect(ordered.chosen).toBe(true);
+    expect(ordered.places).toHaveLength(looked.places.length - 1); // not the one it picked
+    // Reading a menu on the way to an order needs no card.
+    mock.brain = (r) => {
+      const { length } = thisTurn(r).results;
+      return length === 0 ? [{ tool: "get_menu", input: { restaurant_id: "R001" } }] : length === 1 ? [{ tool: "preview_order" }] : ["Shall I?"];
+    };
+    expect(choices(await parts("same again")).menus).toEqual([]);
   });
 
   it("recovers after the API fails in the middle of a turn", async () => {

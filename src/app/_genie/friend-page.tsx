@@ -3,15 +3,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { GroupView } from "@/core/group";
 import { checkFriendName } from "@/core/rules";
-import type { DishView } from "@/core/schemas";
 import { api, rupees } from "./api";
 import { Lamp } from "./art";
 import { HEADLINE } from "./cards";
 import { Dabba, Tier } from "./dabba";
 import { Field } from "./field";
+import { MenuList, type MenuDish } from "./menu";
 import { allergenName, DietFields, DIET_NAMES, tasteFrom, tasteToProfile } from "./profile-fields";
 
-type MenuDish = DishView & { safe_for_user: boolean };
 const CHECK_MS = 3000, MOST = 10;
 
 /** What a friend sees when they open the link of a group order. They need no account. */
@@ -71,8 +70,6 @@ export function FriendPage({ initial }: { initial: GroupView }) {
     : me ? `${view.restaurant.name}. ${[DIET_NAMES[me.diet], ...me.allergens.map((a) => `no ${allergenName(a).toLowerCase()}`)].join(", ")}.`
     : "Add your own dishes to the order. You only see what you can eat.";
 
-  // One menu can have the same dish in several sizes, so those go together.
-  const safe = menu?.filter((d) => d.safe_for_user).sort((a, b) => a.name.localeCompare(b.name) || a.price - b.price) ?? [], unsafe = menu?.filter((d) => !d.safe_for_user) ?? [];
   return (
     <div className="genie friend">
       <main>
@@ -82,26 +79,9 @@ export function FriendPage({ initial }: { initial: GroupView }) {
         {problem && <p className="problem" role="alert">{problem}</p>}
         {!me && open && <Join saving={saving} onJoin={(body) => run(() => api<GroupView>("POST", path, body))} />}
         {open && done && <button className="primary again" disabled={saving} onClick={() => finish(false)}>{count ? "Change my dishes" : "Add a dish"}</button>}
-        {choosing && (menu ? <>
-          {safe.length === 0 && <p>Nothing on this menu fits your limits. Ask {host} to order you something separately.</p>}
-          <ul className="menu">
-            {safe.map((d) => (
-              <li key={d.dish_id} className={amount(d.dish_id) ? "in" : ""}>
-                <span className={`mark ${d.veg_type}`} role="img" aria-label={{ veg: "Vegetarian", egg: "Has egg", nonveg: "Not vegetarian" }[d.veg_type]} />
-                <p><b>{d.name}</b><small>{[`Spice ${d.spice_level} of 5`, d.allergens.length && `contains ${d.allergens.map((a) => allergenName(a).toLowerCase()).join(", ")}`].filter(Boolean).join(", ")}</small></p>
-                <span className="price">{rupees(d.price)}</span>
-                {amount(d.dish_id) ? (
-                  <span className="quantity">
-                    <button disabled={saving} aria-label={`One less ${d.name}`} onClick={() => set(d.dish_id, amount(d.dish_id) - 1)}>−</button>
-                    {amount(d.dish_id)}
-                    <button disabled={saving || amount(d.dish_id) >= MOST} aria-label={`One more ${d.name}`} onClick={() => set(d.dish_id, amount(d.dish_id) + 1)}>+</button>
-                  </span>
-                ) : <button className="outline" disabled={saving} aria-label={`Add ${d.name}`} onClick={() => set(d.dish_id, 1)}>Add</button>}
-              </li>
-            ))}
-          </ul>
-          {unsafe.length > 0 && <details className="trace"><summary>{unsafe.length} {unsafe.length === 1 ? "dish doesn't" : "dishes don't"} fit your limits</summary><p>{unsafe.map((d) => d.name).join(", ")}</p></details>}
-        </> : !problem && <p>Fetching the menu…</p>)}
+        {choosing && (menu
+          ? <MenuList dishes={menu} amount={amount} off={saving} most={MOST} empty={`Nothing on this menu fits your limits. Ask ${host} to order you something separately.`} onSet={(d, n) => set(d.dish_id, n)} />
+          : !problem && <p>Fetching the menu…</p>)}
       </main>
 
       <aside className="panel" id="dabba" aria-label="Your share">

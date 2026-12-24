@@ -68,6 +68,8 @@ The server supports this for other models: a search with no food in it returns "
 
 **Your usual.** Code counts the dishes in a user's past orders; nothing is guessed by a model and nothing extra is stored. "My usual" is an ordinary search limited to those dishes, so it goes through the same checks. A dish that a new allergy rules out is refused, however often it was ordered.
 
+**Menus and places in the chat** are drawn from the tool results by code (`toolCards` in `src/agent/events.ts`), so the model can't get a price or a name wrong in them, and a reloaded chat shows the same cards. Adding a dish by hand goes through the same `addToCart` checks as Genie does. It changes the cart, so a preview made before it can no longer be confirmed.
+
 **Time and weather** only choose what to suggest first. Each idea is searched for before it is shown, so every one can be ordered by that user. Only the city's centre is sent to the weather service.
 
 **Voice** turns speech into text and sends it like a typed message, so the yes gate is the same. Our server does the listening with Sarvam, ElevenLabs or Groq and the talking with ElevenLabs or Sarvam, so their keys never reach a page. The browser's own speech features stand in when no service can.

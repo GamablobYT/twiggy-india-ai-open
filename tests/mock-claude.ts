@@ -118,6 +118,9 @@ export const demoBrain: Brain = (r) => {
     return [`${last.data.error.message.split(". Ask")[0]}. Should I go ahead anyway?`];
   }
   if (/nice|hungry/.test(say)) return ["Happy to help. Are you after something spicy and filling, or something light?"];
+  const menu = /menu (?:of|from|at) (.+)/.exec(text)?.[1];
+  if (menu) return !last ? [{ tool: "get_menu", input: { restaurant_id: menu } }] : [last.ok ? "Here is what they have. The well rated ones are on top." : last.data.error.message];
+  if (/places/.test(say)) return last ? ["These get to you quickly. Tap one to see its menu."] : [{ tool: "search_restaurants", input: { query: say.replace(/.*places (for|with) /, "") } }];
   if (/where|track/.test(say)) return last ? [last.ok ? "Here is the latest on your order." : "You have no orders yet."] : [{ tool: "track_order" }];
   const change = /make it (two|three|\d+)/.exec(say);
   if (change && !cart) return ["Make two of what? Tell me a dish and I'll take it from there."];
