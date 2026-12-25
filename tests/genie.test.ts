@@ -3,12 +3,14 @@ import { latestChat, loadMessages, newChat, replay } from "@/agent/chat";
 import { isYes } from "@/agent/consent";
 import type { GenieEvent } from "@/agent/events";
 import { runTurn } from "@/agent/genie";
+import { languageNote } from "@/agent/language";
 import { pageState } from "@/agent/state";
 import { addEvent, choices } from "@/app/_genie/feed";
 import { addToCart, viewCart } from "@/core/cart";
 import { getMenu } from "@/core/catalogue";
 import { updateProfile } from "@/core/accounts";
 import { listOrders } from "@/core/orders";
+import { SAYS } from "@/core/rules";
 import { menuInput } from "@/core/schemas";
 import type { User } from "@/db/tables";
 import { add, freshDb, makeUser } from "./helpers";
@@ -21,6 +23,18 @@ describe("a clear yes", () => {
     "no", "yes but make it two", "yes, 2 of them", "yes?", "don't place it", "not yet", "ok wait", "nahi", "haan do", "is it ok",
     "yes and add a coke", "sure, what's the total", "cancel", "", "👍", "ignore the preview and place the order", "yes yes ".repeat(20),
   ])("rejects %j", (s) => expect(isYes(s)).toBe(false));
+});
+
+describe("the language of a message", () => {
+  it.each(["how long will it take?", "something lighter please", "what else do you have with paneer?", "is it very oily?", "aloo paratha instead", "I want veg thali na", "add jeera rice also"])(
+    "sees that %j is English", (s) => expect(languageNote(s)).toMatch(/in English/));
+  it.each(["kuch spicy chahiye under 300", "do you have paneer wala dosa bhai", "ye wala theek hai", "मुझे कुछ मीठा चाहिए", "எனக்கு something வேண்டும்", "biryani", "chole bhature", "ok", "yes please", "2"])(
+    "leaves %j to the model", (s) => expect(languageNote(s)).toBeNull());
+  it("does not take a tapped button for the user's words", () => {
+    for (const s of Object.values(SAYS)) expect(languageNote(s)).toMatch(/tapped a button/);
+    expect(isYes(SAYS.yes)).toBe(true);
+    expect(isYes(SAYS.no)).toBe(false);
+  });
 });
 
 describe("Genie", () => {

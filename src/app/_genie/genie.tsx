@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { GenieEvent } from "@/agent/events";
 import type { PageState } from "@/agent/state";
-import { MAX_MESSAGE, MAX_QUANTITY } from "@/core/rules";
+import { MAX_MESSAGE, MAX_QUANTITY, SAYS } from "@/core/rules";
 import type { CartOutput, OrderOutput } from "@/core/schemas";
 import { api, rupees } from "./api";
 import { Arrow, Cooker, Lamp, Mic, MiniDabba } from "./art";
@@ -170,7 +170,7 @@ export function Genie({ initial }: { initial: PageState }) {
     }
   }
 
-  const review = () => send(pending ? "Yes, place the order" : "Show me the order preview");
+  const review = () => send(pending ? SAYS.yes : SAYS.preview);
 
   function addedByHand(next: CartOutput) {
     setCart(next);

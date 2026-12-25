@@ -7,6 +7,8 @@ export type Rule = (value: string) => string;
 export const BUDGET = { min: 50, max: 20_000 };
 export const MAX_QUANTITY = 50;
 export const MAX_MESSAGE = 1000;
+/** What the chat's buttons send for the user. */
+export const SAYS = { yes: "Yes, place the order", no: "No, don't order this", preview: "Show me the order preview" };
 const MAX_OTHER_ALLERGIES = 5;
 
 const rupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;

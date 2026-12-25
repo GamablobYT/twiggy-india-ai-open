@@ -45,7 +45,7 @@ export async function* runTurn(user: User, chat: Chat, text: string): AsyncGener
 
     let fresh: Message[] = [
       { role: "user", content: text },
-      { role: "system", content: turnNote({ user, cart: cart.data as CartOutput, approved, withdrawn: chat.pending !== null && !approved, now: new Date(), moment, usual: past.find(isUsual), orders }) },
+      { role: "system", content: turnNote({ user, cart: cart.data as CartOutput, approved, withdrawn: chat.pending !== null && !approved, now: new Date(), moment, usual: past.find(isUsual), orders, text }) },
     ];
     let saved = history.length;
     const save = async () => {

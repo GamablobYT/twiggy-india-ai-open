@@ -1,6 +1,7 @@
 import type { PreviewCard } from "@/agent/events";
 import type { OrderOutput } from "@/core/schemas";
 import { rupees } from "./api";
+import { SAYS } from "@/core/rules";
 import type { Step } from "./feed";
 
 export function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
@@ -30,8 +31,8 @@ export function Preview({ card, live, busy, onReply }: { card: PreviewCard; live
       {card.warnings.map((w) => <p className="warn" key={w}>{w.replace("the user's", "your")}</p>)}
       {live ? (
         <div className="actions">
-          <button className="primary" disabled={busy} onClick={() => onReply("Yes, place the order")}>{card.level === 2 ? "Yes, order anyway" : `Confirm ${rupees(card.total)}`}</button>
-          <button className="quiet" disabled={busy} onClick={() => onReply("No, don't order this")}>Not this</button>
+          <button className="primary" disabled={busy} onClick={() => onReply(SAYS.yes)}>{card.level === 2 ? "Yes, order anyway" : `Confirm ${rupees(card.total)}`}</button>
+          <button className="quiet" disabled={busy} onClick={() => onReply(SAYS.no)}>Not this</button>
         </div>
       ) : <p className="where">This preview is no longer active.</p>}
     </section>
