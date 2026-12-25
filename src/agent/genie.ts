@@ -27,10 +27,13 @@ export async function* runTurn(user: User, chat: Chat, text: string): AsyncGener
   const { model, effort } = await getSettings();
   const stats: TurnStats = { model, tool_calls: 0, ms: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 };
   const tools = await connectTools(user.id);
+  let saved = 0;
   try {
     const history = await loadMessages(chat.id), system = systemPrompt(user);
     const [{ outcome: cart }, moment, past, orders] = await Promise.all([tools.call("view_cart", {}), momentFor(user), pastDishes(user), orderNews(user)]);
     if (!cart.ok) throw new Error(cart.message);
+
+    saved = history.length;
 
     // The yes gate. `approved` is the only thing that lets place_order through.
     // A preview can be confirmed only by the very next message. After anything else
@@ -47,7 +50,6 @@ export async function* runTurn(user: User, chat: Chat, text: string): AsyncGener
       { role: "user", content: text },
       { role: "system", content: turnNote({ user, cart: cart.data as CartOutput, approved, withdrawn: chat.pending !== null && !approved, now: new Date(), moment, usual: past.find(isUsual), orders, text }) },
     ];
-    let saved = history.length;
     const save = async () => {
       await saveStep(chat.id, saved, fresh, pending);
       history.push(...fresh);
@@ -141,7 +143,7 @@ export async function* runTurn(user: User, chat: Chat, text: string): AsyncGener
   } finally {
     await tools.close();
   }
-  yield { type: "done", stats: { ...stats, ms: Date.now() - started } };
+  yield { type: "done", stats: { ...stats, ms: Date.now() - started }, stored: saved };
 }
 
 /** What the user may confirm after a tool call. Any change to the cart withdraws the preview. */

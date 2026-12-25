@@ -236,6 +236,20 @@ describe("Genie", () => {
     expect(stepDetails(await loadMessages((await latestChat(other.id)).id), ids)).toEqual([]);
   });
 
+  it("says how much of the chat is saved, so the page can tell what a dropped connection lost", async () => {
+    const saved = async () => { const { stored, answered } = await pageState(user); return { stored, answered }; };
+    const done = (events: GenieEvent[]) => events.at(-1) as Extract<GenieEvent, { type: "done" }>;
+    expect(await saved()).toEqual({ stored: 0, answered: false });
+    const { stored } = done((await say("masala dosa")).events);
+    expect(await saved()).toEqual({ stored, answered: true });
+    mock.brain = () => ({ status: 500 });
+    expect(done((await say("hello there")).events).stored).toBe(stored); // nothing of it was kept
+    mock.brain = (r) => (thisTurn(r).results.length ? { status: 500 } : [{ tool: "view_cart" }]);
+    const half = done((await say("hello there")).events).stored;
+    expect(half).toBeGreaterThan(stored);
+    expect(await saved()).toEqual({ stored: half, answered: false });
+  });
+
   it("recovers after the API fails in the middle of a turn", async () => {
     mock.brain = (r) => (thisTurn(r).results.length ? { status: 500 } : [{ tool: "add_to_cart", input: { dish_id: "D0001" } }]);
     expect((await say("a dosa")).errors).toHaveLength(1);

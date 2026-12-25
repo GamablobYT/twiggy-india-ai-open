@@ -15,7 +15,8 @@ export type GenieEvent =
   /** Which preview card can be confirmed right now, if any. */
   | { type: "pending"; id: string | null }
   | { type: "error"; message: string }
-  | { type: "done"; stats: TurnStats };
+  /** Always the last event, so a stream that ends without it was cut off. `stored` counts the chat's saved messages. */
+  | { type: "done"; stats: TurnStats; stored: number };
 
 export type TurnStats = {
   model: string; tool_calls: number; ms: number;

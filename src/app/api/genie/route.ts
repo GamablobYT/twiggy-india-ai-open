@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { z } from "zod";
 import { latestChat, newChat } from "@/agent/chat";
 import { runTurn } from "@/agent/genie";
@@ -10,7 +11,11 @@ export const maxDuration = 120;
 
 const messageInput = z.object({ text: z.string().trim().min(1).max(MAX_MESSAGE) });
 
-export const GET = route(async (req) => pageState(await requireUser(req)));
+export const GET = route(async (req) => {
+  const user = await requireUser(req);
+  const replying = running.has((await latestChat(user.id)).id); // read first: a reply is saved before it leaves this list
+  return { ...(await pageState(user)), replying };
+});
 
 /** Starts a new chat. The cart and orders stay as they are. */
 export const DELETE = route(async (req) => {
@@ -30,6 +35,8 @@ export const POST = route(async (req) => {
   const turn = runTurn(user, chat, text);
   running.add(chat.id);
   const encoder = new TextEncoder();
+  const { promise: finished, resolve: finish } = Promise.withResolvers<void>();
+  after(() => finished); // keeps the server awake for the rest of the reply when the page has gone
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       let open = true;
@@ -41,6 +48,7 @@ export const POST = route(async (req) => {
         }
       } finally {
         running.delete(chat.id);
+        finish();
         if (open) controller.close();
       }
     },

@@ -19,6 +19,8 @@ export async function pageState(user: User) {
     profile: profileView(user), events: replay(messages, pending), cart, group, orders,
     ideas: await ideasFor(user, moment), moment: { line: moment.line, weather: moment.weather !== null },
     voice: (await voicePlan(settings)).modes,
+    /** How much of the chat is saved, and whether it ends with Genie's answer. The page uses both after a dropped connection. */
+    stored: messages.length, answered: messages.at(-1)?.role === "assistant",
     /** Orders the dabba panel starts with: on their way, or only just finished. */
     shelf: orders.filter(isRecent).map((o) => o.order_id),
   };

@@ -14,6 +14,7 @@ import { Friends, type GroupReply } from "./friends";
 import { MenuPeek, MenuSheet, Places } from "./menu";
 import { ProfileDialog } from "./profile";
 import { allergenName, DIET_NAMES, type Profile } from "./profile-fields";
+import { DROPPED, recover, type Check } from "./recover";
 import { billAloud, useVoice } from "./voice";
 
 const pendingIn = (events: GenieEvent[]) => events.findLast((e) => e.type === "pending")?.id ?? null;
@@ -33,6 +34,8 @@ export function Genie({ initial }: { initial: PageState }) {
   const [pending, setPending] = useState(() => pendingIn(initial.events));
   const [{ ideas, moment }, setIdeas] = useState<Pick<PageState, "ideas" | "moment">>(initial);
   const [busy, setBusy] = useState(false);
+  const [dropped, setDropped] = useState(false);
+  const stored = useRef(initial.stored); // how many of the chat's messages the server has
   const [draft, setDraft] = useState("");
   const [panelOpen, setPanelOpen] = useState(false);
   const [panelError, setPanelError] = useState("");
@@ -123,6 +126,19 @@ export function Genie({ initial }: { initial: PageState }) {
     if (e.type === "error") voice.say(`${e.message}\n`);
   }
 
+  /** Redraws everything from what the server has saved. */
+  function show(state: PageState) {
+    stored.current = state.stored;
+    setFeed(state.events.reduce(addEvent, []));
+    setPending(pendingIn(state.events));
+    setCart(state.cart);
+    setGroup(state.group);
+    setOrders(byId(state.orders));
+    setShelf(state.shelf);
+    setPicked(CART);
+    setIdeas(state);
+  }
+
   async function send(text: string, spoken = false) {
     const message = text.trim().slice(0, MAX_MESSAGE);
     if (!message || busy) return;
@@ -132,15 +148,19 @@ export function Genie({ initial }: { initial: PageState }) {
     setDraft("");
     closePanel();
     receive({ type: "user", text: message });
-    let said = "";
+    let said = "", heard = false, done = false;
     const take = (e: GenieEvent) => {
+      heard = true;
       receive(e);
+      if (e.type === "done") { done = true; stored.current = e.stored; }
       if (e.type === "text") said += e.text;
       if (spoken) readOut(e);
     };
     try {
       const res = await fetch("/api/genie", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: message }) });
-      if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error?.message);
+      const refusal = res.ok ? null : (await res.json().catch(() => null))?.error?.message;
+      if (refusal) return take({ type: "error", message: refusal });
+      if (!res.ok || !res.body) throw new Error("No reply");
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let rest = "";
       for (;;) {
@@ -150,9 +170,20 @@ export function Genie({ initial }: { initial: PageState }) {
         rest = lines.pop()!;
         lines.filter(Boolean).forEach((line) => take(JSON.parse(line)));
       }
-      showGroup(await api<GroupReply>("GET", "/api/group"));
-    } catch (e) {
-      take({ type: "error", message: (e as Error).message || "The connection dropped. Check your dabba, then send that again." });
+      if (!done) throw new Error("The reply was cut off");
+      await api<GroupReply>("GET", "/api/group").then(showGroup, () => {}); // the reply is already here, so this can fail quietly
+    } catch {
+      setDropped(true);
+      const { result, state } = await recover(stored.current, () => api<Check>("GET", "/api/genie"));
+      setDropped(false);
+      if (state && result !== "not_sent") {
+        show(state);
+        const reply = state.events.slice(state.events.findLastIndex((e) => e.type === "user") + 1);
+        if (spoken && !heard) reply.forEach(readOut);
+        said = reply.map((e) => (e.type === "text" ? e.text : "")).join("");
+      }
+      if (result !== "answered") take({ type: "error", message: DROPPED[result] });
+      if (result === "not_sent") setDraft((d) => d || message);
     } finally {
       setBusy(false);
       if (spoken) return voice.finish(/[?？]\s*$/.test(said));
@@ -182,6 +213,7 @@ export function Genie({ initial }: { initial: PageState }) {
   async function startOver() {
     voice.quiet();
     const state = await api<PageState>("DELETE", "/api/genie");
+    stored.current = state.stored;
     setFeed([]);
     setPending(null);
     setCart(state.cart);
@@ -245,7 +277,7 @@ export function Genie({ initial }: { initial: PageState }) {
               {!(busy && i === feed.length - 1) && <Choices parts={turn.parts} onOpen={setMenuOf} />}
             </div>
           ))}
-          <Cooker on={busy}>{thinking && "Genie is thinking"}</Cooker>
+          <Cooker on={busy}>{dropped ? "The connection dropped. Getting your reply" : thinking && "Genie is thinking"}</Cooker>
         </div>
 
         {draft.length > MAX_MESSAGE - 100 && <p className="left" role="status">{draft.length < MAX_MESSAGE ? `${MAX_MESSAGE - draft.length} characters left` : "That's the longest message Genie can read."}</p>}
