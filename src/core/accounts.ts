@@ -3,7 +3,7 @@ import type { z } from "zod";
 import { getDb } from "@/db";
 import { credentials, users, type User } from "@/db/tables";
 import { AppError } from "./errors";
-import { CITIES, CITY_NAMES, distanceKm, parseCity } from "./geo";
+import { CITIES, CITY_NAMES, isIn, parseCity, type City } from "./geo";
 import { DIETS, normalizeAllergens, type Diet } from "./safety";
 import type { claimInput, evalInput, loginInput, passwordInput, profileInput, signupInput } from "./schemas";
 import { checkPassword, hashPassword, newSecret, sha256 } from "./secrets";
@@ -11,7 +11,6 @@ import { checkPassword, hashPassword, newSecret, sha256 } from "./secrets";
 const DAY_MS = 86_400_000;
 /** "genie" is the token our own assistant uses for one reply. */
 const LIFETIME_DAYS = { session: 14, mcp: 30, genie: 1 } as const;
-const MAX_KM_FROM_CENTRE = 40;
 
 const DIET_WORDS: Record<string, Diet> = {
   vegetarian: "veg", "non veg": "nonveg", "non vegetarian": "nonveg", nonvegetarian: "nonveg",
@@ -41,7 +40,7 @@ function profileColumns(input: z.output<typeof profileInput>, current?: User) {
   if (input.address) out.address = input.address;
   if (input.lat !== undefined && input.lng !== undefined) {
     const point = { lat: input.lat, lng: input.lng };
-    if (!city || distanceKm(point, CITIES[city as keyof typeof CITIES]) > MAX_KM_FROM_CENTRE) {
+    if (!city || !isIn(point, city as City)) {
       throw new AppError("INVALID_INPUT", `That location is not in ${city ?? "a city we serve"}.`);
     }
     Object.assign(out, point);

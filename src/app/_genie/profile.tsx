@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { CITIES, CITY_NAMES, distanceKm, type City } from "@/core/geo";
+import { CITIES, CITY_NAMES, cityAt, distanceKm, type City } from "@/core/geo";
 import { checkAddress, checkCurrentPassword, checkEmail, checkName, checkNewPassword } from "@/core/rules";
 import type { OrderOutput } from "@/core/schemas";
 import { api, rupees } from "./api";
@@ -56,13 +56,15 @@ function useAction() {
 
 // ---- food and delivery, saved together ----
 
+const isCentre = (address: string) => address.startsWith("City centre, ");
 const samePlace = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => distanceKm(a, b) < 0.05;
 
 function Limits({ tab, onTab, profile, onSaved }: { tab: Tab; onTab: (t: Tab) => void; profile: Profile; onSaved: Props["onSaved"] }) {
   const [taste, setTaste] = useState(tasteFrom(profile));
   const [address, setAddress] = useState(profile.address);
   const [point, setPoint] = useState({ lat: profile.lat, lng: profile.lng });
-  const [near, setNear] = useState("");
+  /** After "Use my location": the address on the map there, if it has one, and what stood in the box before. */
+  const [found, setFound] = useState<{ address: string | null; before: string } | null>(null);
   const save = useAction(), locate = useAction();
   const centre = CITIES[taste.city as City];
 
@@ -72,7 +74,7 @@ function Limits({ tab, onTab, profile, onSaved }: { tab: Tab; onTab: (t: Tab) =>
     const home = city === profile.city;
     setAddress(home ? profile.address : `City centre, ${city}`);
     setPoint(home ? { lat: profile.lat, lng: profile.lng } : CITIES[city as City]);
-    setNear("");
+    setFound(null);
   }
   const useMyLocation = () => locate.run(async () => {
     if (!navigator.geolocation) throw new Error("This browser can't share its location. Type your address instead.");
@@ -83,12 +85,21 @@ function Limits({ tab, onTab, profile, onSaved }: { tab: Tab; onTab: (t: Tab) =>
         : "Couldn't find your location. Try again, or keep using the city centre.")),
       { enableHighAccuracy: true, timeout: 10_000 },
     ));
-    const city = CITY_NAMES.find((c) => distanceKm(at, CITIES[c]) <= 40);
+    const city = cityAt(at);
     if (!city) throw new Error(`Twiggy doesn't deliver where you are yet. It's in ${CITY_NAMES.join(", ")}.`);
     if (city !== taste.city) moveTo(city);
     setPoint(at);
-    setNear(city);
+    const { address: there } = await api<{ address: string | null }>("POST", "/api/me/where", at).catch(() => ({ address: null }));
+    // Without a street, the old address stays, except that the city centre is no longer where they are.
+    setFound({ address: there, before: city !== taste.city ? "" : found?.address === address ? found.before : address });
+    if (there) setAddress(there);
+    else if (isCentre(address) || city !== taste.city) setAddress("");
   });
+  function useCentre() {
+    setPoint(centre);
+    if (found && address === (found.address ?? "")) setAddress(found.before || `City centre, ${taste.city}`);
+    setFound(null);
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -114,9 +125,11 @@ function Limits({ tab, onTab, profile, onSaved }: { tab: Tab; onTab: (t: Tab) =>
         <Field label="Address for the rider" rows={2} value={address} onValue={setAddress} autoComplete="street-address" rule={checkAddress} early={(v) => v.trim().length > 200} />
         <div className="place">
           <p><b>{samePlace(point, centre) ? `Delivery times start from the centre of ${taste.city}` : "Delivery times are for your exact location"}</b>
-            <span>{near ? "Found you. Save to keep it." : samePlace(point, centre) ? "Share your location for times that fit your street." : `${distanceKm(point, centre).toFixed(1)} km from the centre of ${taste.city}`}</span></p>
+            <span>{found ? (found.address ? "Found you. Check the address, add your flat or building, then save." : "Found you, but not the name of your street. Type your address, then save.") : samePlace(point, centre) ? "Share your location for times that fit your street." : `${distanceKm(point, centre).toFixed(1)} km from the centre of ${taste.city}`}</span></p>
           <button type="button" className="outline" disabled={locate.busy} onClick={useMyLocation}>{locate.busy ? "Finding you…" : "Use my location"}</button>
-          {!samePlace(point, centre) && <button type="button" className="quiet" onClick={() => { setPoint(centre); setNear(""); }}>Use the city centre</button>}
+          {!samePlace(point, centre) && <button type="button" className="quiet" onClick={useCentre}>Use the city centre</button>}
+          {found?.address && found.before && !isCentre(found.before) && address === found.address && <button type="button" className="quiet" onClick={() => setAddress(found.before)}>Put my old address back</button>}
+          {found?.address && <small>Address from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a></small>}
         </div>
         {locate.note}
       </div>

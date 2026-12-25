@@ -33,6 +33,10 @@ export function distanceKm(a: Point, b: Point) {
   return 12742 * Math.asin(Math.sqrt(h));
 }
 
+const MAX_KM_FROM_CENTRE = 40;
+export const isIn = (point: Point, city: City) => distanceKm(point, CITIES[city]) <= MAX_KM_FROM_CENTRE;
+export const cityAt = (point: Point) => CITY_NAMES.find((c) => isIn(point, c));
+
 export function travelMinutes(a: Point, b: Point) {
   return Math.ceil(((distanceKm(a, b) * ROAD_FACTOR) / SPEED_KMH) * 60);
 }

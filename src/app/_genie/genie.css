@@ -436,7 +436,9 @@ html:has(.genie) {
     & .outline { padding: 9px 18px; font-weight: 700; border: 2px solid var(--ink); border-radius: 12px; &:hover:not(:disabled) { background: var(--ink); color: #fff; } }
     & .done { color: #1d6a3c; font-weight: 500; }
     & .place { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 18px; background: var(--paper); border-radius: 14px;
-      & p { flex: 1 1 240px; } & b { font-weight: 700; } & span { display: block; font-size: 15px; color: var(--ink-soft); } }
+      & p { flex: 1 1 240px; } & b { font-weight: 700; } & span { display: block; font-size: 15px; color: var(--ink-soft); }
+      & .quiet { margin-left: -12px; }
+      & small { width: 100%; font-size: 14px; color: var(--ink-soft); } & a { color: inherit; text-decoration: underline; } }
     & .blank { display: grid; justify-items: center; gap: 18px; padding: 70px 40px; text-align: center; text-wrap: balance; & .mini { width: 84px; } }
     & .past-orders li { display: flex; gap: 16px; padding: 16px 0; & + li { border-top: 2px dashed #a9bda9; } &:first-child { padding-top: 0; }
       & > div { flex: 1; min-width: 0; } & .mini { width: 42px; align-self: start; margin-top: 2px; } & .mini-tier { fill: #9db0a6; } & .mini-handle { stroke: #7d938a; } }
