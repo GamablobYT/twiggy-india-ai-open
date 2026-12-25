@@ -82,6 +82,10 @@ Groq has no live service, so our server listens for the pause and sends it a rec
 
 **Settings** (`src/core/settings.ts`) come from `.env`, and a choice in the `/dev` panel wins. Choices are rows in the database, read on every use, because servers on Vercel share nothing else. The panel offers a fixed list for each setting and can't read or change keys. Its password lives in `ADMIN_PASSWORD`, and its cookie is signed with that password, so changing the password logs everyone out.
 
+**Dropped connections.** Phones cut the stream when the screen locks or the signal goes. The server finishes the reply anyway, and the last event of every stream says so, so a stream without it was cut off. The page then asks for the saved chat until the answer is there (`src/app/_genie/recover.ts`). It never sends a message again by itself, because the first one may have changed the cart.
+
+**The language of a reply** follows the user's latest message. The model alone keeps to the language a chat began in, so code spots plain English and says so in the app's note (`src/agent/language.ts`). Anything less clear is left to the model.
+
 **Hinglish** is mostly the model's job. Search also understands the common words and the word order ("300 ke andar", "dairy nahi"), for models that pass the sentence on as it is.
 
 **Group orders.** Friends' dishes are stored apart from the host's, and join the cart whenever it is read. So the preview, the confirmation id, the totals and the order cover them with no second path. These rules make it safe:
