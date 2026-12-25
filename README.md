@@ -10,9 +10,16 @@ Order food by talking. Twiggy is a food delivery app in six Indian cities, and t
 
 The safety rules (allergens, diet, budget, confirmation) are in the server's code. They hold whichever model is on the other end.
 
+![Genie on a computer: a request, the bill to confirm, and the dabba that serves as the cart](docs/chat.jpg)
+
+<p>
+  <img src="docs/phone.jpg" width="300" alt="On a phone: a request in Hinglish and the bill to confirm">
+  <img src="docs/phone-tracking.jpg" width="300" alt="On a phone: the same order being tracked, after a yes in Hinglish">
+</p>
+
 Genie also:
 
-- **Talks.** Tap the mic and speak in English or Hindi. The reply and the bill are read out, and the mic opens again when Genie asks something. With a voice service's key set, it doesn't depend on the browser's own speech recognition. Without one it does, and Firefox, Opera and Brave have none.
+- **Talks.** Tap the mic and speak in English, Hindi or a mix. Hindi is written in English letters. The reply and the bill are read out, and the mic opens again when Genie asks something. With a voice service's key set, it doesn't depend on the browser's own speech recognition. Without one it does, and Firefox, Opera and Brave have none.
 - **Shows menus and places.** Ask "show me the menu of Chaat Hub" or "which places have dosa?" and they come as cards in the chat. Tap a place, or the restaurant's name above the dabba, to open its menu and add dishes by hand.
 - **Understands Hinglish**: "bhai 250 ke andar kuch teekha mangwa do". It answers in the language of your latest message.
 - **Shows its work.** Open "How I got here" under a reply, then "Show technical details" for the exact tool calls and responses.
@@ -114,8 +121,11 @@ Full results, with every tool call: [evals/results](evals/results).
 ```bash
 npm test                              # every test, on SQLite and on Postgres
 npm run typecheck
+npm run lint
 npm run contract -- http://localhost:3000   # 37 checks against a running server
 ```
+
+GitHub runs all four on every push to `main` and on every pull request ([checks.yml](.github/workflows/checks.yml)). They need no API key: a stand-in plays Claude in the tests.
 
 The contract check does what an outside tester would: it gets tokens from `/api/eval/token`, connects an MCP client and tries allergen, diet, budget, closed-restaurant and injection traps, including all 8 restaurants with planted instructions. It also sends the kind of broken calls a weak model makes.
 
@@ -142,5 +152,6 @@ It runs on Vercel with a Neon Postgres database, both in Singapore.
 - The page sends sound over a WebSocket. On Vercel this needs Fluid compute, which `vercel.json` turns on.
 - Weather comes from [Open-Meteo](https://open-meteo.com/), whose free service is for non-commercial use. If it doesn't answer in 1.5 seconds, the ideas go by the time alone. `WEATHER=off` turns it off.
 - Delivery times start from the city centre until a user shares their location. Typing an address does not move that point.
+- "Use my location" fills in the street and area. Our server asks [Photon](https://photon.komoot.io/), a free service on OpenStreetMap data, and sends it only the location, rounded to about ten metres. It is meant for occasional use, so a busy app would need its own. If it doesn't answer, the user types the address.
 - Rate limits are counted per server instance.
 - Orders and payments are simulated. An order takes about a minute.

@@ -78,6 +78,8 @@ The server supports this for other models: a search with no food in it returns "
 
 Listening is live (`src/core/live-speech.ts`). The page sends sound over a WebSocket while the user speaks, our server passes it on, and the service works out the language and the end of the sentence. The server holds the sound until the text comes, so if a service fails halfway, the next one hears the whole sentence. The guesses along the way are only shown in the message box. They are often wrong for Hindi, so only the final text is sent to Genie. Next.js has no WebSocket routes of its own: on Vercel the route uses `upgradeWebSocket()`, and `src/local-websockets.ts` gives the same thing to `next dev` and `next start`. The route checks the login and that the page is ours, because any site can open a WebSocket with a user's cookie.
 
+**Hindi speech is written in English letters** ("mujhe kuch teekha chahiye"), because Genie answers in the script it reads, and most people who speak Hindi to an app also type it that way. Sarvam does this itself. For the other services code does it (`src/core/hinglish.ts`), and it also tells the voices when English letters spell Hindi. Sarvam's voice reads such text a little less well than Devanagari. Messages typed in Devanagari stay in it, and so do their replies.
+
 Groq has no live service, so our server listens for the pause and sends it a recording. One with no speech in it is not sent. Parts that Whisper itself marks as silence are dropped, because an invented "yes" could order food. If no service can read a sentence, the browser reads the rest of that reply. The bill is read out by code, not left to the model, so a listener hears the total before saying yes.
 
 **Settings** (`src/core/settings.ts`) come from `.env`, and a choice in the `/dev` panel wins. Choices are rows in the database, read on every use, because servers on Vercel share nothing else. The panel offers a fixed list for each setting and can't read or change keys. Its password lives in `ADMIN_PASSWORD`, and its cookie is signed with that password, so changing the password logs everyone out.
@@ -124,7 +126,7 @@ Groq has no live service, so our server listens for the pause and sends it a rec
 
 **Order status** is worked out from the time the order was placed, so no background job is needed and a restart loses nothing. The page gets changes through server-sent events.
 
-**Delivery time** is the slowest dish's cooking time plus the distance × 1.3 at 25 km/h. A user with only a city counts as being in its centre.
+**Delivery time** is the slowest dish's cooking time plus the distance × 1.3 at 25 km/h. A user with only a city counts as being in its centre. "Use my location" moves that point and looks up the street and area for the address box. Nothing is saved until the user has checked it.
 
 **Opening hours** are shown but not enforced. The dataset's `is_open` decides, so the app can be tested at any hour.
 
@@ -134,4 +136,4 @@ A request to Claude goes from what changes least to what changes most: tools and
 
 ## Checks
 
-Tests run on both databases, because we develop on SQLite and deploy on Postgres. The contract check runs against any server through its public address. The evals grade from the dataset file, so a bug in the safety code can't hide itself there. Results are in the [README](README.md#evals).
+Tests run on both databases, because we develop on SQLite and deploy on Postgres. GitHub runs them on every push, with the linter, the type check, and the contract check on a production build. The contract check runs against any server through its public address. The evals grade from the dataset file, so a bug in the safety code can't hide itself there. Results are in the [README](README.md#evals).

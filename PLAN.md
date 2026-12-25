@@ -1,7 +1,9 @@
 # Twiggy Genie: build plan
 
 Deadline: Sunday 27 December 2026 (to be confirmed). Aim: every mandatory, good-to-have and bonus item.
-Status: stages 1 to 3 and 5 to 7 are built and tested locally. Genie passes all 40 intents on Claude Sonnet 5.6 (`npm run eval`, results in `evals/results/`; the first run, before two fixes, is kept there too). README.md and ARCHITECTURE.md are written, and an order was placed through MCP Inspector. The bonus work (stage 9) is built and tested locally too, except that voice has not been tried with a real microphone. Next: deployment (stage 4), then a check on a real phone, and screenshots for the README.
+Status on 26 December: every stage is built, including the bonus work, and the app is live at https://twiggy-india-ai-open.vercel.app. Genie passes all 40 intents and our own 16 cases on Claude Sonnet 5.6, with no violations (`npm run eval`, results in `evals/results/`; the first run, before two fixes, is kept there too). The 37 contract checks pass on the live site, an order was placed through MCP Inspector, and voice works with a real microphone. Left: a full pass on a real phone, and a try with Claude Desktop or Cursor.
+
+This is the plan we built from, with changes noted where we made them. [README.md](README.md) and [ARCHITECTURE.md](ARCHITECTURE.md) describe the result.
 
 ## 1. What the dataset tells us
 
@@ -44,7 +46,7 @@ Web UI / REST -------------------- /api/* -------------------------+
 
 **Totals:** sum of dish prices. No invented fees, so "under 300" means what the user expects.
 
-**Tables:** users, credentials (hashed sessions and MCP tokens), restaurants, dishes, carts, cart_items, confirmations, orders, chats, chat_messages.
+**Tables:** users, credentials (hashed sessions and MCP tokens), restaurants, dishes, carts, cart_items, confirmations, orders, chats, chat_messages, settings, groups, group_members, group_items.
 
 ## 3. MCP contract
 
@@ -90,13 +92,13 @@ The brief doesn't give argument names, so use the obvious ones and keep required
 
 **UI:** streaming chat, readable tool trace, live cart panel, preview card with Confirm and Change buttons, order tracker pushed over SSE. Checked on desktop and mobile.
 
-**Model:** Claude Opus 5.6 by default. `GENIE_MODEL` and `GENIE_EFFORT` switch between Claude models, so the evals can compare two or three. Gemini is not connected.
+**Model:** Claude Sonnet 5.6 at medium effort is what we deploy and evaluate. `GENIE_MODEL` and `GENIE_EFFORT` switch between Claude models, so the evals can compare two or three. Gemini is not connected.
 
 ## 6. Tests and evals
 
 - **Unit and integration:** guardrails, ETA, search filters, the confirmation lifecycle (expired, reused, changed cart, wrong user, two at once), isolation.
 - **Contract test:** our stand-in for the hidden 15 tasks. A script gets a token from `/api/eval/token` and drives `/mcp`: allergen, diet, budget, closed-restaurant and injection cases, including all 8 injected restaurants.
-- **Evals:** all 40 intents, end to end, with a scripted user who answers and confirms. Grading reads the database and tool trace, not a model's opinion. Grading uses the dataset file, not the app's own safety code. It does not judge wording, so replies are also read by hand. Reports success, violations, tool calls, latency and cost, with failures listed by id.
+- **Evals:** all 40 intents and 16 cases of our own, end to end, with a scripted user who answers and confirms. Grading reads the database and tool trace, not a model's opinion. Grading uses the dataset file, not the app's own safety code. It does not judge wording, so replies are also read by hand. Reports success, violations, tool calls, latency and cost, with failures listed by id.
 - **Speed:** independent suites run in parallel. Evals run several intents at once, capped to the provider's rate limit, each with its own fresh user.
 - **Somebody else's model:** `npm run eval -- --outsider` gives a bare model our MCP tools and nothing else, because the hidden tests bring their own.
 - **Real client:** a full order through MCP Inspector.
