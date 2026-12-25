@@ -53,7 +53,7 @@ export function Dabba({ id = "", city, count, stage, peek = false, label, onLid,
       <div className="dabba-lid" aria-hidden="true">
         <span>{code}</span><i /><span>{count}</span>
         <div className="lid-label" ref={plate}>{label}</div>
-        {onLid && <button className="lid-tap" tabIndex={-1} onClick={onLid} />}
+        {onLid && <button className="lid-tap" aria-label="Open the dabba" tabIndex={-1} onClick={onLid} />}
       </div>
       <div className="dabba-stack" ref={stack}>{children}</div>
       <div className="dabba-foot" aria-hidden="true" />

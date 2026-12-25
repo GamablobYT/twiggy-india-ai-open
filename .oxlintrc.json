@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y", "nextjs", "import", "vitest"],
+  "categories": { "correctness": "error" },
+  "ignorePatterns": [".next*", "drizzle", "public"],
+  "rules": {
+    // Live regions and drawings here are paragraphs and spans with a role, which screen readers treat the same.
+    "jsx-a11y/prefer-tag-over-role": "off",
+    // Clicking beside a dialog closes it. Escape and a Close button do the same without a mouse.
+    "jsx-a11y/click-events-have-key-events": "off",
+    "jsx-a11y/no-noninteractive-element-interactions": "off",
+    "jsx-a11y/no-static-element-interactions": "off",
+    // Boxes that scroll must be reachable with the keyboard.
+    "jsx-a11y/no-noninteractive-tabindex": "off",
+    // Only the password field of the owner's page, which has nothing else on it.
+    "jsx-a11y/no-autofocus": "off",
+    // Used to load the list of connected assistants once.
+    "react/set-state-in-effect": "off",
+    "vitest/require-mock-type-parameters": "off",
+    "vitest/valid-expect": ["error", { "maxArgs": 2 }],
+    "vitest/expect-expect": ["error", { "assertFunctionNames": ["expect", "expectRefusal"] }]
+  }
+}

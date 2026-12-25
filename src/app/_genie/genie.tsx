@@ -186,8 +186,8 @@ export function Genie({ initial }: { initial: PageState }) {
       if (result === "not_sent") setDraft((d) => d || message);
     } finally {
       setBusy(false);
-      if (spoken) return voice.finish(/[?？]\s*$/.test(said));
-      input.current?.focus({ preventScroll: true });
+      if (spoken) voice.finish(/[?？]\s*$/.test(said));
+      else input.current?.focus({ preventScroll: true });
     }
   }
 

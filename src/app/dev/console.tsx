@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { CartOutput, DishView, OrderOutput, SearchOutput } from "@/core/schemas";
 
@@ -111,13 +112,13 @@ export function DevConsole({ cities, restaurants, settings }: { cities: readonly
       </td>
     </tr>
   );
-  const dishHead = <thead><tr><th>Id</th><th>Dish</th><th>Price</th><th>Type</th><th>Spice</th><th>ETA</th><th>Allergens</th><th /></tr></thead>;
+  const dishHead = <thead><tr><th>Id</th><th>Dish</th><th>Price</th><th>Type</th><th>Spice</th><th>ETA</th><th>Allergens</th><th aria-label="Add" /></tr></thead>;
 
   return (
     <div className="dev">
       <header>
         <h1>Twiggy dev console</h1>
-        <p>Calls the REST API directly, with no AI. Blocked dishes keep their Add button so you can check that the server refuses them. <a href="/">Open Genie</a></p>
+        <p>Calls the REST API directly, with no AI. Blocked dishes keep their Add button so you can check that the server refuses them. <Link href="/">Open Genie</Link></p>
       </header>
 
       <main>
