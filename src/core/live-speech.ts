@@ -1,4 +1,5 @@
 import WebSocket, { type RawData } from "ws";
+import { romanize } from "./hinglish";
 import type { Settings } from "./settings";
 import { noteFailure, refusal, SpeechError, transcribe, wav, WORDS } from "./speech";
 import { keyOf, SERVICE_NAMES, type Service } from "./voice-plan";
@@ -7,6 +8,7 @@ import { keyOf, SERVICE_NAMES, type Service } from "./voice-plan";
 // key opens the whole account and must never reach a browser. If one service fails or has no
 // credits left, the next one gets everything said so far, so the user never has to repeat it.
 // Every service works out the language by itself, so Hindi, English and a mix of both all work.
+// Hindi is always written in English letters. Sarvam does that itself, and romanize() does it for the others.
 
 /** 16-bit mono sound, 16,000 samples a second. */
 const BYTES_PER_SECOND = 32_000;
@@ -35,7 +37,7 @@ const DIALECTS: Record<"sarvam" | "elevenlabs", () => Dialect> = {
     url: `${process.env.SARVAM_LIVE_URL || "wss://api.sarvam.ai/speech-to-text-realtime/ws"}?${new URLSearchParams({
       language_code: "auto", model: "saaras:v4", stream_type: "fast", sample_rate: "16000", encoding: "linear16",
       silence_duration_ms: String(PAUSE_MS), keyterms: JSON.stringify(WORDS),
-      mode: "codemix", // keeps English words in English letters inside a Hindi sentence
+      mode: "translit", // any language in English letters
     })}`,
     headers: { "api-subscription-key": keyOf("sarvam")! },
     sound: (piece) => piece,
@@ -177,9 +179,9 @@ export function openEar(services: Service[], s: Settings, on: EarEvents, giveUpM
     const events: LineEvents = {
       onReady: live(() => { if (!spoke && !finishing) quiet = setTimeout(() => end(() => on.onHeard("")), giveUpMs); }),
       onSpeech: live(() => { spoke = true; clearTimeout(quiet); }),
-      onHearing: live(on.onHearing),
+      onHearing: live((text) => on.onHearing(romanize(text))),
       onPause: live(() => { finishing = true; expectAnswer(); on.onPause(); }),
-      onHeard: live((text) => end(() => on.onHeard(text))),
+      onHeard: live((text) => end(() => on.onHeard(romanize(text)))),
       onError: live((e) => {
         over = true;
         clearTimeout(quiet);

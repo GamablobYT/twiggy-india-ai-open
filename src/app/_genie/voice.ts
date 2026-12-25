@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PreviewCard } from "@/agent/events";
+import { romanize, soundsHindi } from "@/core/hinglish";
 import type { LiveMessage } from "@/core/live-speech";
 import type { VoiceModes } from "@/core/voice-plan";
 import { closeMic, listenIn, MicTrouble, openMic, trouble, type Ear } from "./microphone";
@@ -50,7 +51,7 @@ function recognize(Recognizer: new () => Recognition, mic: MediaStream, ear: Ear
     r.lang = browserLanguage();
     r.interimResults = true;
     r.onresult = (e) => {
-      heard = Array.from(e.results, (alternatives) => alternatives[0]!.transcript).join(" ").replace(/\s+/g, " ").trim();
+      heard = romanize(Array.from(e.results, (alternatives) => alternatives[0]!.transcript).join(" ").replace(/\s+/g, " ").trim());
       onHearing(heard);
     };
     r.onerror = (e) => { failed = e.error; };
@@ -101,13 +102,13 @@ function hearLive(mic: MediaStream, sound: AudioContext, ear: Ear, onHearing: (t
 }
 
 /** One spoken reply. Sentences wait in line, and are fetched while earlier ones are still being read. */
-const newMouth = (silent: boolean) => ({ rest: "", waiting: 0, line: Promise.resolve(), then: null as (() => void) | null, silent, fetched: Promise.resolve() as Promise<unknown>, inBrowser: false, hush: () => {}, abort: new AbortController() });
+const newMouth = (silent: boolean) => ({ rest: "", waiting: 0, line: Promise.resolve(), afterwards: null as (() => void) | null, silent, fetched: Promise.resolve() as Promise<unknown>, inBrowser: false, hush: () => {}, abort: new AbortController() });
 type Mouth = ReturnType<typeof newMouth>;
 
 function speakInBrowser(text: string, mouth: Mouth): Promise<void> {
   if (!("speechSynthesis" in window)) return Promise.resolve();
   return new Promise((done) => {
-    const u = new SpeechSynthesisUtterance(text), lang = /\p{Script=Devanagari}/u.test(text) ? "hi" : "en";
+    const u = new SpeechSynthesisUtterance(text), lang = soundsHindi(text) ? "hi" : "en";
     const voices = speechSynthesis.getVoices().filter((v) => v.lang.startsWith(lang));
     u.lang = `${lang}-IN`;
     u.voice = voices.find((v) => v.lang.replace("_", "-") === u.lang) ?? voices[0] ?? null;
@@ -221,7 +222,7 @@ export function useVoice({ modes, onHearing, onSaid }: { modes: VoiceModes; onHe
       const ready = await audio;
       if (current()) await (ready ? play(ready, sound.current!, state) : speakInBrowser(text, state));
     }).catch(() => {}).then(() => {
-      if (!--state.waiting && current()) state.then?.();
+      if (!--state.waiting && current()) state.afterwards?.();
     });
   }
 
@@ -244,7 +245,7 @@ export function useVoice({ modes, onHearing, onSaid }: { modes: VoiceModes; onHe
     if (mouth.current.silent) return;
     flush();
     const next = () => { setMode("off"); if (question) void listen(true); };
-    if (mouth.current.waiting) mouth.current.then = next;
+    if (mouth.current.waiting) mouth.current.afterwards = next;
     else next();
   }
 

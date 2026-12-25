@@ -2,6 +2,7 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket, { WebSocketServer } from "ws";
+import { isYes } from "@/agent/consent";
 import { serveEar, type LiveMessage } from "@/core/live-speech";
 import { getSettings } from "@/core/settings";
 import { clearUsedUp, usedUp, type Service } from "@/core/voice-plan";
@@ -70,12 +71,12 @@ describe("live listening", () => {
       tell({ event: "vad.speech_start" });
       tell({ event: "transcript.partial", text: "Why could spicy" });
       tell({ event: "transcript.final", text: "" }); // a cough
-      tell({ event: "transcript.final", text: " भाई, कुछ  spicy " });
+      tell({ event: "transcript.final", text: " Bhai, kuch  spicy " });
     });
-    expect(await speak([SOUND, SOUND, SOUND])).toEqual([{ type: "hearing", text: "Why could spicy" }, { type: "heard", text: "भाई, कुछ spicy" }]);
+    expect(await speak([SOUND, SOUND, SOUND])).toEqual([{ type: "hearing", text: "Why could spicy" }, { type: "heard", text: "Bhai, kuch spicy" }]);
     expect(got.sound).toBe(9_600); // nothing said before the line was open is lost
     expect(got.headers["api-subscription-key"]).toBe("sarvam-key");
-    expect(Object.fromEntries(got.url.searchParams)).toMatchObject({ language_code: "auto", mode: "codemix", model: "saaras:v4" });
+    expect(Object.fromEntries(got.url.searchParams)).toMatchObject({ language_code: "auto", mode: "translit", model: "saaras:v4" });
     const terms = JSON.parse(got.url.searchParams.get("keyterms")!) as string[];
     expect(terms.length).toBeLessThanOrEqual(50);
     expect(terms.join()).not.toMatch(/\b(yes|ok|haan|confirm|order)\b/i);
@@ -103,6 +104,14 @@ describe("live listening", () => {
   ] as const)("asks %s for the end of the sentence when the user taps, and never uses a guess instead", async (name, guess, final) => {
     whenAsked(name === "sarvam" ? sarvam : elevenlabs, (said, tell) => tell(said === "end" ? final : guess));
     expect((await speak([SOUND, "done"], [name])).at(-1)).toEqual({ type: "heard", text: "Haan, kar do." });
+  });
+
+  it("writes Hindi in English letters, whichever service heard it", async () => {
+    whenAsked(elevenlabs, (said, tell) => tell(said === "end"
+      ? { message_type: "committed_transcript", text: "हाँ, ऑर्डर कर दो।" } : { message_type: "partial_transcript", text: "हाँ, ऑ\uFFFD" }));
+    const heard = await speak([SOUND, "done"], ["elevenlabs"]);
+    expect(heard).toEqual([{ type: "hearing", text: "haan, o" }, { type: "heard", text: "haan, order kar do." }]);
+    expect(isYes((heard.at(-1) as { text: string }).text)).toBe(true);
   });
 
   it("hears nothing in silence", async () => {

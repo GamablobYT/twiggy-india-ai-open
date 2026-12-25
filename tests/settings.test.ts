@@ -119,12 +119,13 @@ describe("speech services", () => {
   });
 
   it("gets speech in the language of the text", async () => {
-    const s = await getSettings(), calls = answer([200, Buffer.from("mp3")], [200, Buffer.from("mp3")], SARVAM_SPOKE, SARVAM_SPOKE);
+    const s = await getSettings(), calls = answer(...[1, 2, 3].map((): [number, Buffer] => [200, Buffer.from("mp3")]), SARVAM_SPOKE, SARVAM_SPOKE, SARVAM_SPOKE);
     for (const service of ["elevenlabs", "sarvam"] as const) {
       expect(Buffer.from(await speakWith(service, "Your order is placed.", s)).toString()).toBe("mp3");
       await speakWith(service, "ऑर्डर हो गया।", s);
+      await speakWith(service, "Order place ho gaya hai.", s);
     }
-    expect(calls.map((c) => JSON.parse(String(c.init.body)).language_code)).toEqual(["en", "hi", "en-IN", "hi-IN"]);
+    expect(calls.map((c) => JSON.parse(String(c.init.body)).language_code)).toEqual(["en", "hi", "hi", "en-IN", "hi-IN", "hi-IN"]);
     expect(calls[0]!.url).toContain(`/v1/text-to-speech/${s.elevenlabs_voice}?`);
   });
 

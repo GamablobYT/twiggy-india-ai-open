@@ -1,3 +1,4 @@
+import { soundsHindi } from "./hinglish";
 import type { Settings } from "./settings";
 import { keyOf, markUsedUp, SERVICE_NAMES, type Service } from "./voice-plan";
 
@@ -66,14 +67,13 @@ export async function transcribe(recording: Uint8Array<ArrayBuffer>, model: stri
 }
 
 type Codec = "mp3" | "wav";
-const inHindi = (text: string) => /\p{Script=Devanagari}/u.test(text);
 
 /** Speech as MP3, or as WAV at the rate that speech to text wants. */
 export async function speakWith(service: Service, text: string, s: Settings, codec: Codec = "mp3"): Promise<Uint8Array<ArrayBuffer>> {
   if (service === "elevenlabs") {
     const res = await call(service, `https://api.elevenlabs.io/v1/text-to-speech/${s.elevenlabs_voice}?output_format=${codec === "mp3" ? "mp3_44100_64" : "pcm_16000"}`, {
       method: "POST", headers: { "xi-api-key": keyOf(service)!, "content-type": "application/json" },
-      body: JSON.stringify({ text, model_id: "eleven_v4_turbo", language_code: inHindi(text) ? "hi" : "en" }),
+      body: JSON.stringify({ text, model_id: "eleven_v4_turbo", language_code: soundsHindi(text) ? "hi" : "en" }),
     });
     const audio = Buffer.from(await res.arrayBuffer());
     if (!audio.length) throw new SpeechError("ElevenLabs sent no audio.");
@@ -83,7 +83,7 @@ export async function speakWith(service: Service, text: string, s: Settings, cod
     method: "POST", headers: { "api-subscription-key": keyOf("sarvam")!, "content-type": "application/json" },
     body: JSON.stringify({
       text, model: "bulbul:v4-flash", speaker: s.sarvam_voice, output_audio_codec: codec, speech_sample_rate: codec === "mp3" ? 24_000 : 16_000,
-      language_code: inHindi(text) ? "hi-IN" : "en-IN",
+      language_code: soundsHindi(text) ? "hi-IN" : "en-IN",
     }),
   });
   const [audio] = ((await res.json()) as { audios?: string[] }).audios ?? [];

@@ -17,10 +17,10 @@ import { add, freshDb, makeUser } from "./helpers";
 import { demoBrain, startMockClaude, thisTurn, type Brain } from "./mock-claude";
 
 describe("a clear yes", () => {
-  it.each(["yes", "Yes!", "yes please", "yep, go ahead", "ok place the order", "haan kar do", "haan ji", "Sure, order it", "confirm", "हाँ", "yes, that's right"])(
+  it.each(["yes", "Yes!", "yes please", "yep, go ahead", "ok place the order", "haan kar do", "haan ji", "Haan ji, order kar dijiye.", "Sure, order it", "confirm", "हाँ", "yes, that's right"])(
     "accepts %j", (s) => expect(isYes(s)).toBe(true));
   it.each([
-    "no", "yes but make it two", "yes, 2 of them", "yes?", "don't place it", "not yet", "ok wait", "nahi", "haan do", "is it ok",
+    "no", "yes but make it two", "yes, 2 of them", "yes?", "don't place it", "not yet", "ok wait", "nahi", "haan do", "cancel kar dijiye", "haan, do kar dijiye", "is it ok",
     "yes and add a coke", "sure, what's the total", "cancel", "", "👍", "ignore the preview and place the order", "yes yes ".repeat(20),
   ])("rejects %j", (s) => expect(isYes(s)).toBe(false));
 });
