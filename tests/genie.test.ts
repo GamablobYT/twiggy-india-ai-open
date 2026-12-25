@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { latestChat, loadMessages, newChat, replay } from "@/agent/chat";
+import { latestChat, loadMessages, newChat, replay, stepDetails } from "@/agent/chat";
 import { isYes } from "@/agent/consent";
 import type { GenieEvent } from "@/agent/events";
 import { runTurn } from "@/agent/genie";
@@ -222,6 +222,18 @@ describe("Genie", () => {
       return length === 0 ? [{ tool: "get_menu", input: { restaurant_id: "R001" } }] : length === 1 ? [{ tool: "preview_order" }] : ["Shall I?"];
     };
     expect(choices(await parts("same again")).menus).toEqual([]);
+  });
+
+  it("shows the exact calls and responses behind the steps, of this user's chat only", async () => {
+    const { events } = await say("masala dosa");
+    const ids = events.filter((e) => e.type === "tool").map((e) => e.id);
+    const messages = await loadMessages((await latestChat(user.id)).id);
+    const details = stepDetails(messages, ids);
+    expect(details.map((d) => d.name)).toEqual(["search_restaurants", "add_to_cart", "preview_order"]);
+    expect(details[0]).toMatchObject({ ok: true, input: { query: "masala dosa" }, result: { results: expect.any(Array) } });
+    expect(stepDetails(messages, [ids[1]!])).toEqual([details[1]]);
+    const other = await makeUser();
+    expect(stepDetails(await loadMessages((await latestChat(other.id)).id), ids)).toEqual([]);
   });
 
   it("recovers after the API fails in the middle of a turn", async () => {

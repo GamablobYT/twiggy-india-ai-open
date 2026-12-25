@@ -1,22 +1,57 @@
+import { Fragment, useState } from "react";
+import type { StepDetails } from "@/agent/chat";
 import type { PreviewCard } from "@/agent/events";
-import type { OrderOutput } from "@/core/schemas";
-import { rupees } from "./api";
 import { SAYS } from "@/core/rules";
+import type { OrderOutput } from "@/core/schemas";
+import { api, rupees } from "./api";
 import type { Step } from "./feed";
 
 export function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
+  const [details, setDetails] = useState<StepDetails[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  async function toggle() {
+    setProblem("");
+    if (open || details) return setOpen(!open);
+    try {
+      setDetails(await api<StepDetails[]>("GET", `/api/genie/steps?ids=${steps.map((s) => s.id).join()}`));
+      setOpen(true);
+    } catch (e) {
+      setProblem((e as Error).message);
+    }
+  }
   const list = (
     <ol className="steps">
       {steps.map((s) => (
         <li key={s.id} className={s.state}>
           <span>{s.label}</span>
           {s.detail && <small>{s.state === "refused" ? "Stopped: " : ""}{s.detail}</small>}
+          {open && !live && <Call call={details?.find((d) => d.id === s.id)} />}
         </li>
       ))}
     </ol>
   );
   if (live) return list;
-  return <details className="trace"><summary>How I got here, {steps.length} {steps.length === 1 ? "step" : "steps"}</summary>{list}</details>;
+  return <details className="trace"><summary>How I got here, {steps.length} {steps.length === 1 ? "step" : "steps"}</summary>
+    {list}
+    <button className="technical" aria-expanded={open} onClick={toggle}>{open ? "Hide" : "Show"} technical details</button>
+    {problem && <p className="problem" role="alert">{problem}</p>}
+  </details>;
+}
+
+/** One tool call as it really went: the MCP tool, what Genie sent and what the server answered. */
+function Call({ call }: { call: StepDetails | undefined }) {
+  if (!call) return <small>This step wasn't saved, because the reply was cut short.</small>;
+  const blocks = [["Sent", call.input], [call.ok ? "Got back" : "Refused with", call.result]] as const;
+  return (
+    <dl className="call">
+      <dt>Tool</dt><dd><code>{call.name}</code></dd>
+      {blocks.map(([title, value]) => (
+        <Fragment key={title}><dt>{title}</dt><dd><pre tabIndex={0} aria-label={`${title}, ${call.name}`}>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre></dd></Fragment>
+      ))}
+    </dl>
+  );
 }
 
 export function Preview({ card, live, busy, onReply }: { card: PreviewCard; live: boolean; busy: boolean; onReply: (text: string) => void }) {

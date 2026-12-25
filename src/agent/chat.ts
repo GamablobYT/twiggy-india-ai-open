@@ -66,4 +66,20 @@ export function replay(messages: Message[], pending: PendingOrder | null): Genie
   return events;
 }
 
+export type StepDetails = { id: string; name: string; input: unknown; ok: boolean; result: unknown };
+
+/** The exact call and response behind each of these steps. */
+export function stepDetails(messages: Message[], ids: string[]): StepDetails[] {
+  const blocks = messages.flatMap((m) => (typeof m.content === "string" ? [] : m.content));
+  return blocks.flatMap((b) => {
+    if (b.type !== "tool_use" || !ids.includes(b.id)) return [];
+    const got = blocks.find((r) => r.type === "tool_result" && r.tool_use_id === b.id);
+    if (got?.type !== "tool_result") return [];
+    const text = String(got.content);
+    let result: unknown = text;
+    try { result = JSON.parse(text); } catch { /* shown as it is */ }
+    return [{ id: b.id, name: b.name, input: b.input, ok: !got.is_error, result }];
+  });
+}
+
 export const isLive = (p: PendingOrder | null): p is PendingOrder => p !== null && new Date(p.expires_at) > new Date();
