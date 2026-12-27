@@ -1,7 +1,7 @@
 # Twiggy Genie: build plan
 
 Deadline: Sunday 27 December 2026 (to be confirmed). Aim: every mandatory, good-to-have and bonus item.
-Status on 26 December: every stage is built, including the bonus work, and the app is live at https://twiggy-india-ai-open.vercel.app. Genie passes all 40 intents and our own 16 cases on Claude Sonnet 5.6, with no violations (`npm run eval`, results in `evals/results/`; the first run, before two fixes, is kept there too). The 37 contract checks pass on the live site, an order was placed through MCP Inspector, and voice works with a real microphone. Left: a full pass on a real phone, and a try with Claude Desktop or Cursor.
+Status on 27 December: every stage is built, including the bonus work, and the app is live at https://twiggy-india-ai-open.vercel.app. Genie passes all 40 intents and our own 16 cases on Claude Sonnet 5.6, with no violations (`npm run eval`, results in `evals/results/`; the first run, before two fixes, is kept there too). The 37 contract checks pass on the live site, an order was placed through MCP Inspector, Claude's own API used the live MCP server, and voice works with a real microphone. Left: a full pass on a real phone, and a try with Claude Desktop or Cursor.
 
 This is the plan we built from, with changes noted where we made them. [README.md](README.md) and [ARCHITECTURE.md](ARCHITECTURE.md) describe the result.
 
@@ -46,7 +46,7 @@ Web UI / REST -------------------- /api/* -------------------------+
 
 **Totals:** sum of dish prices. No invented fees, so "under 300" means what the user expects.
 
-**Tables:** users, credentials (hashed sessions and MCP tokens), restaurants, dishes, carts, cart_items, confirmations, orders, chats, chat_messages, settings, groups, group_members, group_items.
+**Tables:** users, credentials (hashed sessions and MCP tokens), restaurants, dishes, carts, cart_items, confirmations, orders, chats, chat_messages, settings, rate_limits, groups, group_members, group_items.
 
 ## 3. MCP contract
 

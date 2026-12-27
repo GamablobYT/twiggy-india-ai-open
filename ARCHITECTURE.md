@@ -109,6 +109,7 @@ Groq has no live service, so our server listens for the pause and sends it a rec
 | "The user has already approved" | There is no order without an id from a preview |
 | A closed restaurant, or one in another city | Refused when adding, and again when ordering |
 | A weak model's broken calls | `"₹300"`, `maxPrice` and `null` are understood. Unknown arguments are reported back. Every refusal says what to do next |
+| Floods, password guessing, and strangers spending our Claude credits | Every route goes through `route()`, which has a limit, and a test fails if one doesn't. Costly requests are also counted in the database, so all servers share the count |
 | Another user's data | Every query is limited to the token's user. Someone else's order is "not found" |
 
 ## Data
@@ -123,6 +124,8 @@ Groq has no live service, so our server listens for the pause and sends it a rec
 | `orders` | A copy of what was ordered, with prices, diet type and allergens as they were |
 | `groups`, `group_members`, `group_items` | A shared order: the link's code, each friend's limits, and what they added |
 | `chats`, `chat_messages` | Genie's conversations, exactly as sent to the model |
+| `settings` | What the owner chose in `/dev` |
+| `rate_limits` | Recent counts for costly requests, under a hash of the address or email |
 
 **Order status** is worked out from the time the order was placed, so no background job is needed and a restart loses nothing. The page gets changes through server-sent events.
 

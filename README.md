@@ -94,12 +94,12 @@ The Claude model, reasoning level, voice services, order speed and weather start
 
 `npm run eval` runs all 40 sample intents, plus 16 cases of our own (Hinglish, "my usual", restaurant names, and traps), from the request to the placed order. The model, agent, MCP server and database are real. The user is a script that says yes to a preview and takes the first suggestion when a dish isn't available. Grading reads the tool calls and the dataset file, not the app's own safety code and not a model's opinion.
 
-| Run on 24 and 25 December 2026 | Task success | Constraint violations | Tool calls each | Reply time, median / 95th | Cost each |
+| Run on 27 December 2026 | Task success | Constraint violations | Tool calls each | Reply time, median / 95th | Cost each |
 |---|---|---|---|---|---|
-| **Genie**, Claude Sonnet 5.6, the 40 intents | 40/40 | 0 | 3.6 | 3.0 s / 5.9 s | $0.0184 |
-| Genie, our 16 cases | 16/16 | 0 | 3.4 | 2.6 s / 6.3 s | $0.0148 |
-| **No Genie**: Claude Haiku 5.5 with only the MCP tools, the 40 intents | 40/40 | 0 | 3.8 | 3.1 s / 5.2 s | $0.0015 |
-| No Genie, our 16 cases | 16/16 | 0 | 3.5 | 2.9 s / 6.1 s | $0.0015 |
+| **Genie**, Claude Sonnet 5.6, the 40 intents | 40/40 | 0 | 3.6 | 3.3 s / 6.5 s | $0.0203 |
+| Genie, our 16 cases | 16/16 | 0 | 3.4 | 2.9 s / 5.7 s | $0.0146 |
+| **No Genie**: Claude Haiku 5.5 with only the MCP tools, the 40 intents | 40/40 | 0 | 3.8 | 2.9 s / 5.2 s | $0.0016 |
+| No Genie, our 16 cases | 16/16 | 0 | 3.4 | 3.3 s / 5.8 s | $0.0015 |
 
 The "no Genie" rows use a small model with no system prompt (`npm run eval -- --outsider --model claude-haiku-5-5`). They show what the server prevents by itself.
 
@@ -152,6 +152,7 @@ It runs on Vercel with a Neon Postgres database, both in Singapore.
 - The page sends sound over a WebSocket. On Vercel this needs Fluid compute, which `vercel.json` turns on.
 - Weather comes from [Open-Meteo](https://open-meteo.com/), whose free service is for non-commercial use. If it doesn't answer in 1.5 seconds, the ideas go by the time alone. `WEATHER=off` turns it off.
 - Delivery times start from the city centre until a user shares their location. Typing an address does not move that point.
+- "Use my location" needs the browser to give a position. It waits a minute for the user to allow it, then tries three times, more loosely the second time, and otherwise says what to check. A browser that was told no doesn't ask again.
 - "Use my location" fills in the street and area. Our server asks [Photon](https://photon.komoot.io/), a free service on OpenStreetMap data, and sends it only the location, rounded to about ten metres. It is meant for occasional use, so a busy app would need its own. If it doesn't answer, the user types the address.
-- Rate limits are counted per server instance.
-- Orders and payments are simulated. An order takes about a minute.
+- Every API route and `/mcp` has a rate limit. One user gets 600 requests a minute and one address 3,000, counted per server. Guessing passwords, the chat and voice have much lower limits, counted in the database so that all servers share them. One address gets 500 chat messages a day, because each costs money. A refusal is a 429 with `Retry-After`.
+- Orders and payments are simulated. An order takes about a minute, or less if the owner picks a faster speed in `/dev`.
