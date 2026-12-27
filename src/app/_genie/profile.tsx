@@ -6,6 +6,7 @@ import { api, rupees } from "./api";
 import { MiniDabba } from "./art";
 import { isOver, SHORT } from "./cards";
 import { Field, firstInvalid } from "./field";
+import { findMe } from "./locate";
 import { CityField, ProfileFields, tasteFrom, tasteToProfile, type Profile } from "./profile-fields";
 
 const TABS = ["Food", "Delivery", "Orders", "Account"] as const;
@@ -40,6 +41,9 @@ export function ProfileDialog({ profile, orders, busy, onSaved, onOrder, onReord
 }
 
 /** Runs one request at a time and keeps its outcome next to the button that started it. */
+/** On a phone the end of the form can be out of sight. */
+const reveal = (e: HTMLElement | null) => e?.scrollIntoView({ block: "nearest" });
+
 function useAction() {
   const [state, setState] = useState({ busy: false, error: "", done: "" });
   async function run(work: () => Promise<string | void>) {
@@ -50,7 +54,7 @@ function useAction() {
       setState({ busy: false, error: (e as Error).message, done: "" });
     }
   }
-  const note = state.error ? <p className="problem" role="alert">{state.error}</p> : state.done ? <p className="done" role="status">{state.done}</p> : null;
+  const note = state.error ? <p ref={reveal} className="problem" role="alert">{state.error}</p> : state.done ? <p ref={reveal} className="done" role="status">{state.done}</p> : null;
   return { busy: state.busy, run, note };
 }
 
@@ -65,6 +69,8 @@ function Limits({ tab, onTab, profile, onSaved }: { tab: Tab; onTab: (t: Tab) =>
   const [point, setPoint] = useState({ lat: profile.lat, lng: profile.lng });
   /** After "Use my location": the address on the map there, if it has one, and what stood in the box before. */
   const [found, setFound] = useState<{ address: string | null; before: string } | null>(null);
+  /** The browser is asking the user whether we may have their location. */
+  const [asking, setAsking] = useState(false);
   const save = useAction(), locate = useAction();
   const centre = CITIES[taste.city as City];
 
@@ -77,14 +83,7 @@ function Limits({ tab, onTab, profile, onSaved }: { tab: Tab; onTab: (t: Tab) =>
     setFound(null);
   }
   const useMyLocation = () => locate.run(async () => {
-    if (!navigator.geolocation) throw new Error("This browser can't share its location. Type your address instead.");
-    const at = await new Promise<{ lat: number; lng: number }>((found, failed) => navigator.geolocation.getCurrentPosition(
-      (p) => found({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      (e) => failed(new Error(e.code === 1
-        ? "Location is blocked for this site. Allow it in your browser, or keep using the city centre."
-        : "Couldn't find your location. Try again, or keep using the city centre.")),
-      { enableHighAccuracy: true, timeout: 10_000 },
-    ));
+    const at = await findMe(navigator, setAsking);
     const city = cityAt(at);
     if (!city) throw new Error(`Twiggy doesn't deliver where you are yet. It's in ${CITY_NAMES.join(", ")}.`);
     if (city !== taste.city) moveTo(city);
@@ -125,8 +124,8 @@ function Limits({ tab, onTab, profile, onSaved }: { tab: Tab; onTab: (t: Tab) =>
         <Field label="Address for the rider" rows={2} value={address} onValue={setAddress} autoComplete="street-address" rule={checkAddress} early={(v) => v.trim().length > 200} />
         <div className="place">
           <p><b>{samePlace(point, centre) ? `Delivery times start from the centre of ${taste.city}` : "Delivery times are for your exact location"}</b>
-            <span>{found ? (found.address ? "Found you. Check the address, add your flat or building, then save." : "Found you, but not the name of your street. Type your address, then save.") : samePlace(point, centre) ? "Share your location for times that fit your street." : `${distanceKm(point, centre).toFixed(1)} km from the centre of ${taste.city}`}</span></p>
-          <button type="button" className="outline" disabled={locate.busy} onClick={useMyLocation}>{locate.busy ? "Finding you…" : "Use my location"}</button>
+            <span role="status">{asking ? "Your browser is asking to share your location. Choose Allow." : found ? (found.address ? "Found you. Check the address, add your flat or building, then save." : "Found you, but not the name of your street. Type your address, then save.") : samePlace(point, centre) ? "Share your location for times that fit your street." : `${distanceKm(point, centre).toFixed(1)} km from the centre of ${taste.city}`}</span></p>
+          <button type="button" className="outline" disabled={locate.busy} onClick={useMyLocation}>{asking ? "Waiting for you…" : locate.busy ? "Finding you…" : "Use my location"}</button>
           {!samePlace(point, centre) && <button type="button" className="quiet" onClick={useCentre}>Use the city centre</button>}
           {found?.address && found.before && !isCentre(found.before) && address === found.address && <button type="button" className="quiet" onClick={() => setAddress(found.before)}>Put my old address back</button>}
           {found?.address && <small>Address from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a></small>}
