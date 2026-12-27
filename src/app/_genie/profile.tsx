@@ -123,8 +123,8 @@ function Limits({ tab, onTab, profile, onSaved }: { tab: Tab; onTab: (t: Tab) =>
         <CityField value={taste.city} onChange={moveTo} />
         <Field label="Address for the rider" rows={2} value={address} onValue={setAddress} autoComplete="street-address" rule={checkAddress} early={(v) => v.trim().length > 200} />
         <div className="place">
-          <p><b>{samePlace(point, centre) ? `Delivery times start from the centre of ${taste.city}` : "Delivery times are for your exact location"}</b>
-            <span role="status">{asking ? "Your browser is asking to share your location. Choose Allow." : found ? (found.address ? "Found you. Check the address, add your flat or building, then save." : "Found you, but not the name of your street. Type your address, then save.") : samePlace(point, centre) ? "Share your location for times that fit your street." : `${distanceKm(point, centre).toFixed(1)} km from the centre of ${taste.city}`}</span></p>
+          <p><b>{samePlace(point, centre) ? `Delivery times start from the centre of ${taste.city}` : "Delivery times are for your location"}</b>
+            <span role="status">{asking ? "Your browser is asking to share your location. Choose Allow." : found ? (found.address ? "This can be inaccurate, so check the address. Add your flat or building, then save." : "This can be inaccurate, and we couldn't find your street's name. Type your address, then save.") : samePlace(point, centre) ? "Share your location for times that fit your street." : `${distanceKm(point, centre).toFixed(1)} km from the centre of ${taste.city}`}</span></p>
           <button type="button" className="outline" disabled={locate.busy} onClick={useMyLocation}>{asking ? "Waiting for you…" : locate.busy ? "Finding you…" : "Use my location"}</button>
           {!samePlace(point, centre) && <button type="button" className="quiet" onClick={useCentre}>Use the city centre</button>}
           {found?.address && found.before && !isCentre(found.before) && address === found.address && <button type="button" className="quiet" onClick={() => setAddress(found.before)}>Put my old address back</button>}
