@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import type { HostGroup } from "@/core/group";
 import type { CartOutput } from "@/core/schemas";
+import type { Amounts } from "./amounts";
 import { api, rupees } from "./api";
 
 export type GroupReply = { group: HostGroup | null; cart: CartOutput };
@@ -10,7 +11,7 @@ const never = () => () => {};
 const useOrigin = () => useSyncExternalStore(never, () => window.location.origin, () => "");
 
 /** The host's side of a group order: the link, who has joined, and what each of them owes. */
-export function Friends({ group, busy, onChange }: { group: HostGroup | null; busy: boolean; onChange: (r: GroupReply) => void }) {
+export function Friends({ group, busy, inTurn, onChange }: { group: HostGroup | null; busy: boolean; inTurn: Amounts["inTurn"]; onChange: (r: GroupReply) => void }) {
   const origin = useOrigin();
   const [working, setWorking] = useState(false);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -19,7 +20,7 @@ export function Friends({ group, busy, onChange }: { group: HostGroup | null; bu
     setWorking(true);
     setNote(null);
     try {
-      onChange(await api<GroupReply>(method, "/api/group", body));
+      onChange(await inTurn(() => api<GroupReply>(method, "/api/group", body)));
     } catch (e) {
       setNote({ text: (e as Error).message, bad: true });
     } finally {

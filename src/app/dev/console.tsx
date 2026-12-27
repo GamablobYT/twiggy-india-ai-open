@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { MAX_QUANTITY } from "@/core/rules";
 import type { CartOutput, DishView, OrderOutput, SearchOutput } from "@/core/schemas";
+import { cartWithWanted, useAmounts } from "../_genie/amounts";
 
 type Restaurant = { id: string; name: string; city: string; cuisine: string; isOpen: boolean; description: string };
 type MenuDish = DishView & { safe_for_user: boolean; blocked_reason: string | null };
@@ -21,11 +23,12 @@ export function DevConsole({ cities, restaurants, settings }: { cities: readonly
   const [user, setUser] = useState<User>();
   const [search, setSearch] = useState<SearchOutput>();
   const [menu, setMenu] = useState<Menu>();
-  const [cart, setCart] = useState<CartOutput>();
+  const [serverCart, showCart] = useState<CartOutput>();
   const [orders, setOrders] = useState<OrderOutput[]>([]);
   const [confirmation, setConfirmation] = useState("");
   const [calls, setCalls] = useState<Call[]>([]);
-  const nextId = useRef(0);
+  const nextId = useRef(0), asked = useRef(0), answered = useRef(0);
+  const looking = useRef(""), opening = useRef(""); // the last search and menu asked for
 
   async function api<T>(method: string, path: string, body?: unknown, options: { token?: string; quiet?: boolean } = {}) {
     const started = performance.now();
@@ -42,9 +45,29 @@ export function DevConsole({ cities, restaurants, settings }: { cities: readonly
     return { ok: res.ok, data: data as T };
   }
 
+  const newest = useRef<CartOutput>(undefined);
+  function setCart(next: CartOutput) {
+    newest.current = next;
+    showCart(next);
+  }
+  const readCart = async () => setCart((await api<CartOutput>("GET", "/api/cart")).data);
+  const [wanted, amounts] = useAmounts({
+    saved: (id) => newest.current?.items.find((i) => i.dish_id === id)?.quantity ?? 0,
+    save: async (dish_id, quantity) => {
+      const r = await api<CartOutput>("PATCH", "/api/cart", { dish_id, quantity });
+      if (!r.ok) throw new Error("Refused"); // the reason is in the list of calls
+      setCart(r.data);
+    },
+    failed: readCart,
+  });
+  const cart = serverCart && cartWithWanted(serverCart, wanted);
+
   const token = user?.token;
   const refreshOrders = async () => {
+    const turn = ++asked.current;
     const r = await api<{ orders: OrderOutput[] }>("GET", "/api/orders", undefined, { quiet: true });
+    if (turn < answered.current) return; // a newer reply overtook this one
+    answered.current = turn;
     if (r.ok) setOrders(r.data.orders);
   };
   useEffect(() => {
@@ -66,17 +89,20 @@ export function DevConsole({ cities, restaurants, settings }: { cities: readonly
 
   async function runSearch(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const r = await api<SearchOutput>("GET", `/api/restaurants?${new URLSearchParams(fields(e.currentTarget))}`);
-    if (r.ok) setSearch(r.data);
+    const words = `${new URLSearchParams(fields(e.currentTarget))}`;
+    looking.current = words;
+    const r = await api<SearchOutput>("GET", `/api/restaurants?${words}`);
+    if (r.ok && looking.current === words) setSearch(r.data);
   }
 
   async function openMenu(id: string) {
+    opening.current = id;
     const r = await api<Menu>("GET", `/api/restaurants/${encodeURIComponent(id)}/menu`);
-    if (r.ok) setMenu(r.data);
+    if (r.ok && opening.current === id) setMenu(r.data);
   }
 
   async function changeCart(method: string, body?: unknown) {
-    const r = await api<CartOutput>(method, "/api/cart", body);
+    const r = await amounts.inTurn(() => api<CartOutput>(method, "/api/cart", body));
     if (r.ok) setCart(r.data);
   }
   const add = (dish_id: string, replace_cart = false) => changeCart("POST", { dish_id, quantity: 1, replace_cart });
@@ -84,15 +110,15 @@ export function DevConsole({ cities, restaurants, settings }: { cities: readonly
   async function preview(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const { max_total } = fields(e.currentTarget);
-    const r = await api<{ confirmation_id: string }>("POST", "/api/orders/preview", max_total ? { max_total: Number(max_total) } : {});
+    const r = await amounts.inTurn(() => api<{ confirmation_id: string }>("POST", "/api/orders/preview", max_total ? { max_total: Number(max_total) } : {}));
     if (r.ok) setConfirmation(r.data.confirmation_id);
   }
 
   async function place() {
-    const r = await api<{ error?: { confirmation_id?: string } }>("POST", "/api/orders", { confirmation_id: confirmation });
+    const r = await amounts.inTurn(() => api<{ error?: { confirmation_id?: string } }>("POST", "/api/orders", { confirmation_id: confirmation }));
     // A large or over-budget order comes back with a second id to confirm.
     if (r.data.error?.confirmation_id) setConfirmation(r.data.error.confirmation_id);
-    if (r.ok) setCart((await api<CartOutput>("GET", "/api/cart")).data);
+    if (r.ok) await amounts.inTurn(readCart);
     await refreshOrders();
   }
 
@@ -209,9 +235,9 @@ export function DevConsole({ cities, restaurants, settings }: { cities: readonly
               <div className="line" key={i.dish_id}>
                 <span>{i.name}<small> {i.dish_id}</small></span>
                 <span>
-                  <button aria-label={`One less ${i.name}`} onClick={() => changeCart("PATCH", { dish_id: i.dish_id, quantity: i.quantity - 1 })}>−</button>
+                  <button aria-label={`One less ${i.name}`} onClick={() => amounts.step(i.dish_id, -1, MAX_QUANTITY)}>−</button>
                   {" "}{i.quantity}{" "}
-                  <button aria-label={`One more ${i.name}`} onClick={() => changeCart("PATCH", { dish_id: i.dish_id, quantity: i.quantity + 1 })}>+</button>
+                  <button aria-label={`One more ${i.name}`} onClick={() => amounts.step(i.dish_id, 1, MAX_QUANTITY)}>+</button>
                 </span>
                 <span>{rupees(i.line_total)}</span>
               </div>

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { GenieEvent } from "@/agent/events";
 import type { PageState } from "@/agent/state";
 import { MAX_MESSAGE, MAX_QUANTITY, SAYS } from "@/core/rules";
-import type { CartOutput, OrderOutput } from "@/core/schemas";
+import type { CartOutput, DishView, OrderOutput } from "@/core/schemas";
+import { cartWithWanted, useAmounts, type Want } from "./amounts";
 import { api, rupees } from "./api";
 import { Arrow, Cooker, Lamp, Mic, MiniDabba } from "./art";
 import { HEADLINE, isOver, Journey, Preview, SHORT, Steps, Tracker } from "./cards";
@@ -26,7 +27,13 @@ const byId = (orders: OrderOutput[]) => Object.fromEntries(orders.map((o) => [o.
 export function Genie({ initial }: { initial: PageState }) {
   const [profile, setProfile] = useState(initial.profile);
   const [feed, setFeed] = useState(() => initial.events.reduce(addEvent, []));
-  const [cart, setCart] = useState(initial.cart);
+  /** The cart as the server last sent it. The ref has it before the next render, for changes that follow at once. */
+  const [serverCart, showCart] = useState(initial.cart);
+  const newest = useRef(initial.cart);
+  function setCart(next: CartOutput) {
+    newest.current = next;
+    showCart(next);
+  }
   const [group, setGroup] = useState(initial.group);
   const [orders, setOrders] = useState(() => byId(initial.orders));
   const [shelf, setShelf] = useState(initial.shelf); // newest first
@@ -41,6 +48,19 @@ export function Genie({ initial }: { initial: PageState }) {
   const [panelError, setPanelError] = useState("");
   const [profileOpen, setProfileOpen] = useState(false);
   const [menuOf, setMenuOf] = useState<string | null>(null); // the restaurant whose menu is open
+  const own = (id: string) => newest.current.items.find((i) => i.dish_id === id && !i.added_by)?.quantity ?? 0;
+  const [wanted, amounts] = useAmounts({
+    saved: own,
+    save: async (dish_id, quantity) => {
+      const there = own(dish_id) > 0;
+      if (there || quantity) setCart(await api<CartOutput>(there ? "PATCH" : "POST", "/api/cart", { dish_id, quantity }));
+    },
+    failed: async (error, _id, want) => {
+      await api<CartOutput>("GET", "/api/cart").then(setCart, () => {});
+      setPanelError(refusal(error, want));
+    },
+  });
+  const cart = cartWithWanted(serverCart, wanted);
   const box = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -74,21 +94,22 @@ export function Genie({ initial }: { initial: PageState }) {
   const grouped = group !== null;
   useEffect(() => {
     if (!grouped || busy) return;
-    let live = true;
+    let live = true, asking = false;
     const timer = setInterval(async () => {
-      if (document.hidden) return;
+      if (document.hidden || asking || !amounts.idle) return;
+      const { version } = amounts;
+      asking = true;
       const next = await api<GroupReply>("GET", "/api/group").catch(() => null);
-      if (next && live) showGroup(next);
+      asking = false;
+      if (next && live && version === amounts.version) showGroup(next); // else the user has changed the cart since
     }, 3000);
     return () => { live = false; clearInterval(timer); };
-  }, [grouped, busy]);
+  }, [grouped, busy, amounts]);
 
   function showGroup(next: GroupReply) {
     setGroup(next.group);
-    setCart((now) => {
-      if (JSON.stringify(now.items) !== JSON.stringify(next.cart.items)) setPending(null); // the preview showed the old cart
-      return next.cart;
-    });
+    if (JSON.stringify(newest.current.items) !== JSON.stringify(next.cart.items)) setPending(null); // the preview showed the old cart
+    setCart(next.cart);
   }
 
   // Follow the reply, unless the user has scrolled up to read something.
@@ -108,7 +129,7 @@ export function Genie({ initial }: { initial: PageState }) {
       setShelf((s) => (s.includes(id) || isOver(order) ? s : [id, ...s]));
       setPicked(id);
       // A new order took the cart with it.
-      if (order.status === "PLACED" && !shelf.includes(id)) setCart((c) => ({ ...c, restaurant: null, items: [], item_count: 0, total: 0 }));
+      if (order.status === "PLACED" && !shelf.includes(id)) setCart({ ...newest.current, restaurant: null, items: [], item_count: 0, total: 0 });
     }
     setFeed((f) => addEvent(f, e));
   }
@@ -157,6 +178,12 @@ export function Genie({ initial }: { initial: PageState }) {
       if (spoken) readOut(e);
     };
     try {
+      // Genie reads the cart from the server, so the last taps have to be there first.
+      const refused = await amounts.settled();
+      if (refused) {
+        setDraft((d) => d || message);
+        return take({ type: "error", message: "Your last changes to the dabba weren't saved, so I haven't done anything yet. Check your dabba, then send that again." });
+      }
       const res = await fetch("/api/genie", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: message }) });
       const refusal = res.ok ? null : (await res.json().catch(() => null))?.error?.message;
       if (refusal) return take({ type: "error", message: refusal });
@@ -191,14 +218,16 @@ export function Genie({ initial }: { initial: PageState }) {
     }
   }
 
-  async function setQuantity(dish_id: string, quantity: number) {
+  function step(dish_id: string, by: number, about?: Omit<Want, "quantity">) {
     setPanelError("");
-    try {
-      setCart(await api<CartOutput>("PATCH", "/api/cart", { dish_id, quantity }));
-      setPending(null); // the preview showed the old cart
-    } catch (e) {
-      setPanelError((e as Error).message);
-    }
+    setPending(null); // the preview showed the old cart
+    setPicked(CART);
+    amounts.step(dish_id, by, MAX_QUANTITY, about);
+  }
+
+  function openMenu(restaurantId: string) {
+    setPanelError("");
+    setMenuOf(restaurantId);
   }
 
   const review = () => send(pending ? SAYS.yes : SAYS.preview);
@@ -212,19 +241,26 @@ export function Genie({ initial }: { initial: PageState }) {
 
   async function startOver() {
     voice.quiet();
-    const state = await api<PageState>("DELETE", "/api/genie");
-    stored.current = state.stored;
-    setFeed([]);
-    setPending(null);
-    setCart(state.cart);
-    setGroup(state.group);
-    setIdeas(state);
+    setBusy(true); // a message sent now would be wiped with the old chat
+    try {
+      const state = await amounts.inTurn(() => api<PageState>("DELETE", "/api/genie"));
+      stored.current = state.stored;
+      setFeed([]);
+      setPending(null);
+      setCart(state.cart);
+      setGroup(state.group);
+      setIdeas(state);
+    } catch (e) {
+      receive({ type: "error", message: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function saved(next: Profile) {
     setProfile(next);
     setPending(null);
-    const state = await api<PageState>("GET", "/api/genie");
+    const state = await amounts.inTurn(() => api<PageState>("GET", "/api/genie"));
     setIdeas(state);
     setCart(state.cart);
   }
@@ -274,7 +310,7 @@ export function Genie({ initial }: { initial: PageState }) {
               {turn.parts.map((part, n) => (
                 <Piece key={n} part={part} live={busy && i === feed.length - 1} pending={pending} busy={busy} orders={orders} onReply={send} />
               ))}
-              {!(busy && i === feed.length - 1) && <Choices parts={turn.parts} onOpen={setMenuOf} />}
+              {!(busy && i === feed.length - 1) && <Choices parts={turn.parts} onOpen={openMenu} />}
             </div>
           ))}
           <Cooker on={busy}>{dropped ? "The connection dropped. Getting your reply" : thinking && "Genie is thinking"}</Cooker>
@@ -315,7 +351,7 @@ export function Genie({ initial }: { initial: PageState }) {
       <aside className={`panel ${panelOpen ? "open" : ""}`} ref={panel} aria-label="Your dabba"><button className="close" onClick={closePanel}>Close</button><div className="inside">
         <h2>Your dabba</h2>
         {shown ? <p className="status" key={`${shown.order_id} ${shown.status}`} aria-live="polite">{HEADLINE[shown.status]}</p> : null}
-        <p className="from">{shown ? `${shown.restaurant.name}, ${rupees(shown.total)}` : cart.restaurant ? <>From <button aria-label={`See the menu of ${cart.restaurant.name}`} onClick={() => setMenuOf(cart.restaurant!.restaurant_id)}>{cart.restaurant.name}</button></> : "Dishes you pick stack up here."}</p>
+        <p className="from">{shown ? `${shown.restaurant.name}, ${rupees(shown.total)}` : cart.restaurant ? <>From <button aria-label={`See the menu of ${cart.restaurant.name}`} onClick={() => openMenu(cart.restaurant!.restaurant_id)}>{cart.restaurant.name}</button></> : "Dishes you pick stack up here."}</p>
         <Dabba
           id={shown?.order_id ?? CART} city={profile.city} count={`${filled}`} stage={shown?.status ?? "open"} peek={!panelOpen} onLid={closePanel}
           label={<>
@@ -331,9 +367,9 @@ export function Genie({ initial }: { initial: PageState }) {
               <b>{item.name}</b>
               <span className="price">{rupees(item.line_total)}</span>
               <span className="quantity">
-                <button aria-label={`One less ${item.name}`} disabled={busy} onClick={() => setQuantity(item.dish_id, item.quantity - 1)}>−</button>
+                <button aria-label={`One less ${item.name}`} disabled={busy} onClick={() => step(item.dish_id, -1)}>−</button>
                 {item.quantity}
-                <button aria-label={`One more ${item.name}`} disabled={busy || item.quantity >= MAX_QUANTITY} onClick={() => setQuantity(item.dish_id, item.quantity + 1)}>+</button>
+                <button aria-label={`One more ${item.name}`} disabled={busy || item.quantity >= MAX_QUANTITY} onClick={() => step(item.dish_id, 1)}>+</button>
               </span>
             </Tier>
           ))}
@@ -345,9 +381,9 @@ export function Genie({ initial }: { initial: PageState }) {
           <p className="from">About {cart.eta_minutes} min away.{cart.over_budget && ` That's over your usual ${rupees(profile.budget!)}.`}</p>
           {panelError && <p className="problem" role="alert">{panelError}</p>}
           <button className="primary" disabled={busy} onClick={review}>{pending ? `Confirm ${rupees(cart.total)}` : "Review and order"}</button>
-          <button className="outline" onClick={() => setMenuOf(cart.restaurant!.restaurant_id)}>Add more dishes</button>
+          <button className="outline" onClick={() => openMenu(cart.restaurant!.restaurant_id)}>Add more dishes</button>
         </>}
-        {!shown && (cart.item_count > 0 || group) && <Friends group={group} busy={busy} onChange={showGroup} />}
+        {!shown && (cart.item_count > 0 || group) && <Friends group={group} busy={busy} inTurn={amounts.inTurn} onChange={showGroup} />}
         {shown && isOver(shown) && <button className="quiet away" onClick={() => setShelf((s) => s.filter((id) => id !== shown.order_id))}>Put it away</button>}
         {(waiting.length > 0 || (shown && cart.item_count > 0)) && (
           <section className="shelf" aria-label="Your other dabbas">
@@ -366,8 +402,8 @@ export function Genie({ initial }: { initial: PageState }) {
 
       {menuOf && (
         <MenuSheet
-          key={menuOf} restaurantId={menuOf} cart={cart} grouped={group !== null} busy={busy}
-          onCart={addedByHand} onReview={() => send("Show me the order preview")} onClose={() => setMenuOf(null)}
+          key={menuOf} restaurantId={menuOf} cart={cart} grouped={group !== null} busy={busy} refused={panelError}
+          inTurn={amounts.inTurn} onStep={(dish, by, restaurant) => step(dish.dish_id, by, { dish, restaurant })} onCart={addedByHand} onReview={() => send("Show me the order preview")} onClose={() => setMenuOf(null)}
         />
       )}
       {profileOpen && (
@@ -380,6 +416,13 @@ export function Genie({ initial }: { initial: PageState }) {
       )}
     </div>
   );
+}
+
+/** Some of the server's words for a refusal are meant for an assistant. */
+function refusal({ code, message }: Error & { code?: string }, { dish }: { dish?: DishView }) {
+  if (code === "CART_RESTAURANT_CONFLICT") return "Your friends are adding dishes from another restaurant. End the group order to order from here.";
+  if (dish && (code === "ALLERGEN_CONFLICT" || code === "DIET_CONFLICT")) return `${dish.name} has something you asked Genie to leave out of this order.`;
+  return message;
 }
 
 function Piece({ part, live, pending, busy, orders, onReply }: {

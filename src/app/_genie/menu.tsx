@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MenuCard, PlaceCard } from "@/agent/events";
 import { MAX_QUANTITY } from "@/core/rules";
 import type { CartOutput, DishView, MenuOutput } from "@/core/schemas";
+import type { Amounts } from "./amounts";
 import { api, rupees } from "./api";
 import { allergenName } from "./profile-fields";
 
@@ -12,9 +13,9 @@ const Mark = ({ type }: { type: DishView["veg_type"] }) => (
 );
 
 /** A menu to pick from: what this person can eat, then the names of what they can't. */
-export function MenuList({ dishes, amount, off, most, canAdd = true, empty, onSet }: {
+export function MenuList({ dishes, amount, off, most, canAdd = true, empty, onStep }: {
   dishes: MenuDish[]; amount: (dishId: string) => number; off: boolean; most: number; canAdd?: boolean; empty: string;
-  onSet: (dish: MenuDish, quantity: number) => void;
+  onStep: (dish: MenuDish, by: number) => void;
 }) {
   // One menu can have the same dish in several sizes, so those go together.
   const safe = dishes.filter((d) => d.safe_for_user).sort((a, b) => a.name.localeCompare(b.name) || a.price - b.price), unsafe = dishes.filter((d) => !d.safe_for_user);
@@ -30,11 +31,11 @@ export function MenuList({ dishes, amount, off, most, canAdd = true, empty, onSe
             <span className="price">{rupees(d.price)}</span>
             {!canAdd ? null : n ? (
               <span className="quantity">
-                <button disabled={off} aria-label={`One less ${d.name}`} onClick={() => onSet(d, n - 1)}>−</button>
+                <button disabled={off} aria-label={`One less ${d.name}`} onClick={() => onStep(d, -1)}>−</button>
                 {n}
-                <button disabled={off || n >= most} aria-label={`One more ${d.name}`} onClick={() => onSet(d, n + 1)}>+</button>
+                <button disabled={off || n >= most} aria-label={`One more ${d.name}`} onClick={() => onStep(d, 1)}>+</button>
               </span>
-            ) : <button className="outline" disabled={off} aria-label={`Add ${d.name}`} onClick={() => onSet(d, 1)}>Add</button>}
+            ) : <button className="outline" disabled={off} aria-label={`Add ${d.name}`} onClick={() => onStep(d, 1)}>Add</button>}
           </li>
         );
       })}
@@ -74,8 +75,11 @@ export function MenuPeek({ menu, onOpen }: { menu: MenuCard; onOpen: (restaurant
 }
 
 /** The whole menu, to add from by hand. The server checks each dish exactly as it does for Genie. */
-export function MenuSheet({ restaurantId, cart, grouped, busy, onCart, onReview, onClose }: {
+export function MenuSheet({ restaurantId, cart, grouped, busy, refused, inTurn, onStep, onCart, onReview, onClose }: {
   restaurantId: string; cart: CartOutput; grouped: boolean; busy: boolean;
+  /** Why the server said no to the last tap. */
+  refused: string;
+  inTurn: Amounts["inTurn"]; onStep: (dish: MenuDish, by: number, restaurant: CartOutput["restaurant"]) => void;
   onCart: (cart: CartOutput) => void; onReview: () => void; onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -93,21 +97,23 @@ export function MenuSheet({ restaurantId, cart, grouped, busy, onCart, onReview,
   const amount = (id: string) => cart.items.find((i) => i.dish_id === id && !i.added_by)?.quantity ?? 0;
   const theirs = cart.restaurant?.name ?? "another restaurant";
 
-  async function set(dish: MenuDish, quantity: number, replace = false) {
+  const elsewhere = cart.restaurant !== null && cart.restaurant.restaurant_id !== restaurantId;
+
+  function step(dish: MenuDish, by: number) {
+    setProblem("");
+    setInstead(elsewhere && !grouped ? dish : null);
+    if (elsewhere && !grouped) return;
+    onStep(dish, by, { restaurant_id: restaurantId, name: menu!.restaurant.name, is_open: true });
+  }
+
+  async function replaceWith(dish: MenuDish) {
     setSaving(true);
     setProblem("");
-    setInstead(null);
     try {
-      onCart(amount(dish.dish_id) && !replace
-        ? await api<CartOutput>("PATCH", "/api/cart", { dish_id: dish.dish_id, quantity })
-        : await api<CartOutput>("POST", "/api/cart", { dish_id: dish.dish_id, quantity, ...(replace && { replace_cart: true }) }));
+      onCart(await inTurn(() => api<CartOutput>("POST", "/api/cart", { dish_id: dish.dish_id, quantity: 1, replace_cart: true })));
+      setInstead(null);
     } catch (e) {
-      const { code, message } = e as Error & { code?: string };
-      // The server's words for these are meant for an assistant.
-      if (code === "CART_RESTAURANT_CONFLICT" && !grouped && !replace) setInstead(dish);
-      else if (code === "CART_RESTAURANT_CONFLICT") setProblem("Your friends are adding dishes from another restaurant. End the group order to order from here.");
-      else if (code === "ALLERGEN_CONFLICT" || code === "DIET_CONFLICT") setProblem(`${dish.name} has something you asked Genie to leave out of this order.`);
-      else setProblem(message);
+      setProblem((e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -122,15 +128,15 @@ export function MenuSheet({ restaurantId, cart, grouped, busy, onCart, onReview,
       </header>
       <div className="body">
         {r && !r.is_open && <p className="problem">{r.name} is closed right now, so you can look but not order.</p>}
-        {menu ? <MenuList dishes={menu.dishes} amount={amount} off={off} most={MAX_QUANTITY} canAdd={r!.is_open} empty="Nothing on this menu fits your limits." onSet={(d, n) => set(d, n)} />
+        {menu ? <MenuList dishes={menu.dishes} amount={amount} off={off} most={MAX_QUANTITY} canAdd={r!.is_open} empty="Nothing on this menu fits your limits." onStep={step} />
           : !problem && <p>Fetching the menu…</p>}
       </div>
-      {(problem || instead || cart.item_count > 0) && (
+      {(problem || refused || instead || cart.item_count > 0) && (
         <footer>
-          {problem && <p className="problem" role="alert">{problem}</p>}
+          {(problem || refused) && <p className="problem" role="alert">{problem || refused}</p>}
           {instead ? <>
             <p role="alert">Your dabba has food from {theirs}, and one order is from one restaurant.</p>
-            <button className="primary" disabled={off} onClick={() => set(instead, 1, true)}>Empty it and add this</button>
+            <button className="primary" disabled={off} onClick={() => replaceWith(instead)}>Empty it and add this</button>
             <button className="quiet" disabled={off} onClick={() => setInstead(null)}>Keep {theirs}</button>
           </> : cart.item_count > 0 && <>
             <p><b>{cart.item_count} in your dabba, {rupees(cart.total)}</b>{cart.restaurant && cart.restaurant.restaurant_id !== restaurantId && <small>From {theirs}</small>}</p>

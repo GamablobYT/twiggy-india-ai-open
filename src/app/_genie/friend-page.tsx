@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { GroupView } from "@/core/group";
 import { checkFriendName } from "@/core/rules";
+import { useAmounts, withWanted } from "./amounts";
 import { api, rupees } from "./api";
 import { Lamp } from "./art";
 import { HEADLINE } from "./cards";
@@ -15,7 +16,12 @@ const CHECK_MS = 3000, MOST = 10;
 
 /** What a friend sees when they open the link of a group order. They need no account. */
 export function FriendPage({ initial }: { initial: GroupView }) {
-  const [view, setView] = useState(initial);
+  const [view, showView] = useState(initial);
+  const newest = useRef(initial); // the same, but before the next render
+  function setView(next: GroupView) {
+    newest.current = next;
+    showView(next);
+  }
   const [menu, setMenu] = useState<MenuDish[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
@@ -28,38 +34,52 @@ export function FriendPage({ initial }: { initial: GroupView }) {
   }, [joined, open, path]);
 
   // Others add dishes too, and the host may close or place the order at any time.
-  const busy = useRef(false);
+  const [wanted, amounts] = useAmounts({
+    saved: (id) => newest.current.people.find((p) => p.id === joined)?.items.find((i) => i.dish_id === id)?.quantity ?? 0,
+    save: async (dish_id, quantity) => setView(await api<GroupView>("PATCH", path, { dish_id, quantity })),
+    failed: async (error) => {
+      await api<GroupView>("GET", path).then(setView, () => {});
+      setProblem(error.message);
+    },
+  });
   const over = status === "ended" || order?.status === "DELIVERED" || order?.status === "CANCELLED";
   useEffect(() => {
     if (over) return;
+    let asking = false;
     const timer = setInterval(async () => {
-      if (document.hidden || busy.current) return;
+      if (document.hidden || asking || !amounts.idle) return;
+      const { version } = amounts;
+      asking = true;
       const next = await api<GroupView>("GET", path).catch(() => null);
-      if (next && !busy.current) setView(next);
+      asking = false;
+      if (next && version === amounts.version) setView(next); // else this person has changed something since
     }, CHECK_MS);
     return () => clearInterval(timer);
-  }, [over, path]);
+  }, [over, path, amounts]);
 
   async function run(work: () => Promise<GroupView>) {
-    busy.current = true;
     setSaving(true);
     setProblem("");
     try {
-      setView(await work());
+      setView(await amounts.inTurn(work));
     } catch (e) {
       setProblem((e as Error).message);
-      setView(await api<GroupView>("GET", path).catch(() => view));
+      setView(await api<GroupView>("GET", path).catch(() => newest.current));
     } finally {
-      busy.current = false;
       setSaving(false);
     }
   }
 
-  const mine = view.people.find((p) => p.id === joined), others = view.people.filter((p) => p.id !== joined);
+  const saved = view.people.find((p) => p.id === joined);
+  const items = saved && withWanted(saved.items, wanted, (d, quantity) => ({ dish_id: d.dish_id, name: d.name, quantity, line_total: d.price * quantity }));
+  const mine = saved && { ...saved, items: items!, total: items!.reduce((n, i) => n + i.line_total, 0) }, others = view.people.filter((p) => p.id !== joined);
   const count = mine?.items.reduce((n, i) => n + i.quantity, 0) ?? 0;
   const done = mine?.done ?? false, choosing = open && Boolean(me) && !done;
   const amount = (id: string) => mine?.items.find((i) => i.dish_id === id)?.quantity ?? 0;
-  const set = (dish_id: string, quantity: number) => run(() => api<GroupView>("PATCH", path, { dish_id, quantity }));
+  function step(dish: MenuDish, by: number) {
+    setProblem("");
+    amounts.step(dish.dish_id, by, MOST, { dish });
+  }
   const finish = (done: boolean) => run(() => api<GroupView>("PATCH", path, { done }));
 
   const title = order ? HEADLINE[order.status]! : status === "ended" ? "This group order is over" : status === "locked" ? `${host} has closed this order` : done ? `All set, ${me!.name}` : me ? `What would you like, ${me.name}?` : `${host} is ordering from ${view.restaurant.name}`;
@@ -80,7 +100,7 @@ export function FriendPage({ initial }: { initial: GroupView }) {
         {!me && open && <Join saving={saving} onJoin={(body) => run(() => api<GroupView>("POST", path, body))} />}
         {open && done && <button className="primary again" disabled={saving} onClick={() => finish(false)}>{count ? "Change my dishes" : "Add a dish"}</button>}
         {choosing && (menu
-          ? <MenuList dishes={menu} amount={amount} off={saving} most={MOST} empty={`Nothing on this menu fits your limits. Ask ${host} to order you something separately.`} onSet={(d, n) => set(d.dish_id, n)} />
+          ? <MenuList dishes={menu} amount={amount} off={saving} most={MOST} empty={`Nothing on this menu fits your limits. Ask ${host} to order you something separately.`} onStep={step} />
           : !problem && <p>Fetching the menu…</p>)}
       </main>
 
