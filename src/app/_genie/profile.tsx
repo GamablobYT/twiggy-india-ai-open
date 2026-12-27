@@ -72,10 +72,13 @@ function Limits({ tab, onTab, profile, onSaved }: { tab: Tab; onTab: (t: Tab) =>
   /** The browser is asking the user whether we may have their location. */
   const [asking, setAsking] = useState(false);
   const save = useAction(), locate = useAction();
+  /** Finding someone takes a while, and they can go on filling in the form meanwhile. */
+  const now = useRef({ city: taste.city, address });
+  useEffect(() => { now.current = { city: taste.city, address }; });
   const centre = CITIES[taste.city as City];
 
   function moveTo(city: string) {
-    setTaste({ ...taste, city });
+    setTaste((t) => ({ ...t, city }));
     // An address in the old city is no use in the new one.
     const home = city === profile.city;
     setAddress(home ? profile.address : `City centre, ${city}`);
@@ -86,13 +89,16 @@ function Limits({ tab, onTab, profile, onSaved }: { tab: Tab; onTab: (t: Tab) =>
     const at = await findMe(navigator, setAsking);
     const city = cityAt(at);
     if (!city) throw new Error(`Twiggy doesn't deliver where you are yet. It's in ${CITY_NAMES.join(", ")}.`);
-    if (city !== taste.city) moveTo(city);
-    setPoint(at);
     const { address: there } = await api<{ address: string | null }>("POST", "/api/me/where", at).catch(() => ({ address: null }));
+    const moved = city !== now.current.city, typed = now.current.address !== address;
+    if (moved) moveTo(city);
+    setPoint(at);
+    if (typed) setAddress(now.current.address); // they wrote it while we looked, so it stays
     // Without a street, the old address stays, except that the city centre is no longer where they are.
-    setFound({ address: there, before: city !== taste.city ? "" : found?.address === address ? found.before : address });
+    setFound({ address: there, before: moved || typed ? "" : found?.address === address ? found.before : address });
+    if (typed) return;
     if (there) setAddress(there);
-    else if (isCentre(address) || city !== taste.city) setAddress("");
+    else if (isCentre(address) || moved) setAddress("");
   });
   function useCentre() {
     setPoint(centre);
