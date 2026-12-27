@@ -5,7 +5,8 @@ import { runTurn } from "@/agent/genie";
 import { pageState } from "@/agent/state";
 import { AppError } from "@/core/errors";
 import { MAX_MESSAGE } from "@/core/rules";
-import { rateLimit, readBody, requireUser, route } from "@/core/http";
+import { readBody, requireUser, route } from "@/core/http";
+import { DAY, rateLimit } from "@/core/limits";
 
 export const maxDuration = 120;
 
@@ -27,7 +28,8 @@ export const DELETE = route(async (req) => {
 /** Streams Genie's reply as one JSON event per line. */
 export const POST = route(async (req) => {
   const user = await requireUser(req);
-  rateLimit(req, "genie", 20);
+  await rateLimit(req, "genie", 20);
+  await rateLimit(req, "genie", 500, DAY); // each reply costs money
   const { text } = await readBody(req, messageInput);
   const chat = await latestChat(user.id);
   if (running.has(chat.id)) throw new AppError("BUSY", "Genie is still answering your last message.");

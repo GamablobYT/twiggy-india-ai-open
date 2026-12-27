@@ -1,4 +1,5 @@
 import { requireUser, route } from "@/core/http";
+import { quickLimit } from "@/core/limits";
 import { isOver, recentOrders } from "@/core/orders";
 
 export const maxDuration = 300;
@@ -12,6 +13,7 @@ const CHECK_MS = 1000;
  */
 export const GET = route(async (req) => {
   const user = await requireUser(req);
+  quickLimit(`stream:${user.id}`, 20);
   const first = await recentOrders(user);
   const encoder = new TextEncoder();
   const closeAt = Date.now() + MAX_OPEN_MS;

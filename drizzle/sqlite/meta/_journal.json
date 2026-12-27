@@ -43,6 +43,13 @@
       "when": 1798049510196,
       "tag": "0005_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798361037016,
+      "tag": "0006_rate_limits",
+      "breakpoints": true
     }
   ]
 }

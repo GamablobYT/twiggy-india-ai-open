@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { User } from "@/db/tables";
 import { issueToken, userForToken } from "./accounts";
 import { AppError } from "./errors";
+import { addressOf, PER_ADDRESS, PER_USER, quickLimit } from "./limits";
 
 const SESSION_COOKIE = "twiggy_session";
 
@@ -22,6 +23,7 @@ export async function requireUser(req: Request): Promise<User> {
   const token = bearerToken(req) ?? (await sessionToken());
   const user = token && (await userForToken(token));
   if (!user) throw new AppError("UNAUTHORIZED", "Sign in, or send a valid bearer token.");
+  quickLimit(`user:${user.id}`, PER_USER);
   return user;
 }
 
@@ -30,6 +32,7 @@ export async function requireSession(): Promise<{ user: User; token: string }> {
   const token = await sessionToken();
   const user = token && (await userForToken(token));
   if (!user) throw new AppError("UNAUTHORIZED", "Log in to change your account.");
+  quickLimit(`user:${user.id}`, PER_USER);
   return { user, token };
 }
 
@@ -53,29 +56,21 @@ export function readQuery<S extends z.ZodType>(req: Request, schema: S): z.outpu
 const explain = (e: z.ZodError) =>
   [...new Set(e.issues.map((i) => (i.code === "custom" ? i.message : `${i.path.join(".") || "body"}: ${i.message}`)))].join(" ");
 
-/** Runs a route handler and turns refusals into JSON errors. */
+/** Tells programs how long to wait, the way HTTP does. */
+export const retryAfter = ({ details }: AppError): Record<string, string> => (details.retry_after ? { "Retry-After": String(details.retry_after) } : {});
+
+/** Runs a route handler, with a limit that covers every route, and turns refusals into JSON errors. */
 export function route<A extends unknown[]>(handler: (req: Request, ...args: A) => Promise<unknown>) {
   return async (req: Request, ...args: A): Promise<Response> => {
     try {
+      quickLimit(`address:${addressOf(req) ?? "local"}`, PER_ADDRESS);
       const data = await handler(req, ...args);
       return data instanceof Response ? data : Response.json(data);
     } catch (e) {
       const error = e instanceof z.ZodError ? new AppError("INVALID_INPUT", explain(e)) : e;
-      if (error instanceof AppError) return Response.json(error, { status: error.status });
+      if (error instanceof AppError) return Response.json(error, { status: error.status, headers: retryAfter(error) });
       console.error(e);
       return Response.json({ error: { code: "INTERNAL", message: "Something went wrong." } }, { status: 500 });
     }
   };
-}
-
-const hits = new Map<string, number[]>();
-
-/** Per-process limit. It slows down guessing and floods, but instances do not share counts. */
-export function rateLimit(req: Request, name: string, perMinute: number) {
-  const key = `${name}:${req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local"}`;
-  const now = Date.now();
-  const recent = (hits.get(key) ?? []).filter((t) => t > now - 60_000);
-  if (recent.length >= perMinute) throw new AppError("RATE_LIMITED", "Too many requests. Wait a minute and try again.");
-  if (hits.size > 10_000) hits.clear();
-  hits.set(key, [...recent, now]);
 }

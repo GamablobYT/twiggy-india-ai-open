@@ -166,3 +166,10 @@ export const settings = pgTable("settings", {
   name: text("name").primaryKey(),
   value: text("value").notNull(),
 });
+
+/** How often something was asked for lately. The key is a hash, so no address or email is kept. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetsAt: at("resets_at").notNull(),
+});
